@@ -226,12 +226,17 @@ function buildStadium() {
 buildStadium();
 
 function buildHemisphereTunnel(zone, subRoad) {
+  // Leave a 100m curved approach before the tunnel roof begins, and 100m
+  // of open road after the tunnel before the branch rejoins the circuit.
+  const tunnelLeadMeters = 100;
+  const tunnelStart = Math.min(zone.end - 0.01, zone.start + tunnelLeadMeters / trackLength);
+  const tunnelEnd = Math.max(tunnelStart + 0.01, zone.end - tunnelLeadMeters / trackLength);
   const radius = subRoadWidth / 2, arcSegs = 16, lenSegs = 52;
   const shellMat = new THREE.MeshStandardMaterial({ color: 0x1d2430, roughness: 0.8, metalness: 0.15, side: THREE.BackSide });
   const rimMat = new THREE.MeshBasicMaterial({ color: zone.lightColor, side: THREE.DoubleSide });
   const pos = [], idx = [];
   for (let i = 0; i <= lenSegs; i++) {
-    const t = zone.start + (zone.end - zone.start) * (i / lenSegs), f = getFrame(t, subRoad), c = getBranchCenter(f, subRoad);
+    const t = tunnelStart + (tunnelEnd - tunnelStart) * (i / lenSegs), f = getFrame(t, subRoad), c = getBranchCenter(f, subRoad);
     for (let a = 0; a <= arcSegs; a++) {
       const theta = Math.PI * (a / arcSegs);
       const p = c.clone().addScaledVector(f.right, -Math.cos(theta) * radius).add(new THREE.Vector3(0, Math.sin(theta) * (radius * 0.56), 0));
@@ -246,7 +251,7 @@ function buildHemisphereTunnel(zone, subRoad) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
   scene.add(new THREE.Mesh(g, shellMat));
 
-  for (const edgeT of [zone.start + 0.004, zone.end - 0.004]) {
+  for (const edgeT of [tunnelStart + 0.004, tunnelEnd - 0.004]) {
     const f = getFrame(edgeT, subRoad), c = getBranchCenter(f, subRoad);
     const archPts = [];
     for (let a = 0; a <= arcSegs; a++) {
@@ -257,7 +262,7 @@ function buildHemisphereTunnel(zone, subRoad) {
   }
 
   for (let i = 6; i < lenSegs - 5; i += 12) {
-    const t = zone.start + (zone.end - zone.start) * (i / lenSegs), f = getFrame(t, subRoad), c = getBranchCenter(f, subRoad);
+    const t = tunnelStart + (tunnelEnd - tunnelStart) * (i / lenSegs), f = getFrame(t, subRoad), c = getBranchCenter(f, subRoad);
     const bar = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.65, 0.7, 2.2), rimMat);
     bar.position.copy(c).add(new THREE.Vector3(0, radius * 0.52, 0));
     bar.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
@@ -388,7 +393,7 @@ function createCar(color) {
 const player = createCar(0xe51d32); scene.add(player);
 const startFrame = getFrame(0, -1), playerPosition = startFrame.point.clone();
 let playerHeading = Math.atan2(startFrame.tangent.x, startFrame.tangent.z);
-let playerVy = 0, playerProgress = 0, completedPlayerLaps = 0, lastTrackProgress = 0, previousFinishSide = 0, activeSubRoad = -1, speed = 0, rampCooldown = 0, collisionCooldown = 0;
+let playerVy = 0, playerProgress = 0, completedPlayerLaps = 0, lastTrackProgress = 0, previousFinishSide = 0, activeSubRoad = -1, speed = 0, rampCooldown = 0, collisionCooldown = 0, offRoadTimer = 0;
 
 const BASE_MAX_SPEED = 470, MAX_NITRO = 1000;
 let nitro = 0, nitroTimer = 0, nitroMult = 1;
@@ -403,7 +408,7 @@ function activateNitro() {
 
 const aiColors = [0x1478ff,0xffd21c,0xf1f1f1,0x18b66a,0xff7a18,0x9b59ff,0x00c7b7,0xff4fa3,0xb8c3cc];
 const aiNames = ['Blue Falcon','Yellow Arrow','Silver Storm','Green Viper','Orange Comet','Purple Flash','Teal Rocket','Pink Panther','Titanium'];
-const ai = aiColors.map((color, i) => ({ mesh: createCar(color), progress: -(i + 1) * 0.004, lane: (i % 3 - 1) * 14, subRoad: i % 2, speed: 420, name: aiNames[i] }));
+const ai = aiColors.map((color, i) => ({ mesh: createCar(color), progress: -(i + 1) * 0.004, lane: (i % 3 - 1) * 14, subRoad: i % 2, speed: 490, name: aiNames[i] }));
 ai.forEach(a => scene.add(a.mesh));
 
 // Multiplayer sync
@@ -490,7 +495,7 @@ function respawnAtNearestRoadAtZero(surface) {
   previousFinishSide = fromStart.dot(startFrame.tangent);
   activeSubRoad = sub; playerPosition.copy(c); player.position.set(c.x, c.y, c.z);
   playerHeading = Math.atan2(f.tangent.x, f.tangent.z); player.rotation.set(0, playerHeading, 0);
-  playerVy = 0; speed = 260; nitroTimer = 0; spinRemaining = 0; rampBonusGranted = false; airborne = false; launchHoldTimer = 0;
+  playerVy = 0; offRoadTimer = 0; speed = 260; nitroTimer = 0; spinRemaining = 0; rampBonusGranted = false; airborne = false; launchHoldTimer = 0;
 }
 
 function showLapBanner(lapNum) {
@@ -499,8 +504,8 @@ function showLapBanner(lapNum) {
 }
 
 function updateLapProgress(surface) {
-  // Count a lap only when the car physically crosses the start/finish line
-  // in the forward direction, after reaching the final part of the circuit.
+  // A lap is completed only by crossing the actual start/finish plane
+  // in the forward direction after travelling around most of the circuit.
   const fromStart = playerPosition.clone().sub(startFrame.point);
   const finishSide = fromStart.dot(startFrame.tangent);
   const lateralOffset = Math.abs(fromStart.dot(startFrame.right));
@@ -514,22 +519,22 @@ function updateLapProgress(surface) {
     lateralOffset <= roadWidth / 2 + 14 &&
     forwardDot > 0.25;
 
+  // Accumulate only small forward changes in the road projection. This keeps
+  // standings smooth without letting projection jumps count as extra laps.
+  let trackDelta = surface.progress - lastTrackProgress;
+  if (trackDelta < -0.5) trackDelta += 1;
+  else if (trackDelta > 0.5) trackDelta -= 1;
+  if (trackDelta > 0 && trackDelta < 0.025) playerProgress += trackDelta;
+
   if (crossedFinishLine && completedPlayerLaps < totalLaps) {
     completedPlayerLaps++;
-    if (completedPlayerLaps < totalLaps) {
-      showLapBanner(completedPlayerLaps);
-    }
+    // Synchronise exactly at the line so the next lap starts at 0% progress.
+    playerProgress = completedPlayerLaps + surface.progress;
+    if (completedPlayerLaps < totalLaps) showLapBanner(completedPlayerLaps);
   }
 
   previousFinishSide = finishSide;
   lastTrackProgress = surface.progress;
-
-  // Use the track projection for race position, but never let projection
-  // jitter move the player's displayed race progress backwards.
-  playerProgress = Math.max(
-    playerProgress,
-    completedPlayerLaps + surface.progress
-  );
 }
 
 function updatePlayer(dt) {
@@ -580,6 +585,22 @@ function updatePlayer(dt) {
   const inTunnel = surface.zone?.type === 'tunnel';
   const onFlyoverDeck = surface.zone?.type === 'flyover' && !surface.inGap && player.position.y >= surface.y - 12;
   const onRoad = surface.dist <= surface.halfW;
+
+  // If the car drives off the road, recover it within 0.8 seconds.
+  // Intentional jumps and the flyover gaps are excluded from this timer.
+  const intentionalFlight = launchHoldTimer > 0 || surface.inGap ||
+    (airborne && player.position.y > surface.y + 12);
+  if (!onRoad && !intentionalFlight) {
+    offRoadTimer += dt;
+    if (offRoadTimer >= 0.8) {
+      offRoadTimer = 0;
+      respawnAtNearestRoadAtZero(surface);
+      return;
+    }
+  } else if (onRoad || intentionalFlight) {
+    offRoadTimer = 0;
+  }
+
   const hitTunnelArch = inTunnel && surface.dist > (subRoadWidth / 2 - 6);
   if (hitTunnelArch) { speed = Math.max(40, speed - 170 * dt); spawnYellowSparks(player.position); }
 
