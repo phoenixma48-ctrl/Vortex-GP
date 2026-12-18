@@ -41,7 +41,8 @@ button{background:#00c9ee;color:#00131a;border:0;border-radius:8px;padding:15px 
   <h2>ONLINE MULTIPLAYER</h2><p>Create a private race room and share the five-word invite link with friends anywhere.</p>
   <div class="multiRow"><button id="createRoomButton" type="button">CREATE RACE ROOM</button></div>
   <div class="multiRow"><input id="roomInput" placeholder="Enter five-word room code" autocomplete="off"><button id="joinRoomButton" type="button">JOIN</button></div>
-  <div id="roomCode"></div><div id="inviteLink"></div><div class="multiRow"><button id="copyInviteButton" type="button">COPY INVITE LINK</button></div><div id="multiStatus">Connecting to multiplayer server…</div>
+  <div class="multiRow"><button id="copyInviteButton" type="button">COPY INVITE LINK</button></div>
+  <div id="roomCode"></div><div id="inviteLink"></div><div id="multiStatus">Connecting to multiplayer server…</div>
  </div>
  <h1>RACING CHAMPIONSHIP</h1>
  <p>3-LAP MEGA CIRCUIT • STADIUM FINISH • 2 TUNNELS • SS: 360° • SPACE: NITRO</p>
@@ -119,7 +120,10 @@ function getBranchCenter(f, subRoad) {
 }
 
 const trackSamples = [];
-for (let i = 0; i < 3000; i++) { const t = i / 3000, f = getFrame(t, -1); trackSamples.push({ progress: t, point: f.point.clone(), right: f.right.clone(), tangent: f.tangent.clone(), zone: f.zone }); }
+for (let i = 0; i < 3000; i++) {
+  const t = i / 3000, f = getFrame(t, -1);
+  trackSamples.push({ progress: t, point: f.point.clone(), right: f.right.clone(), tangent: f.tangent.clone(), zone: f.zone });
+}
 
 const groundMat = new THREE.MeshStandardMaterial({ color: 0x2f7d38, roughness: 0.95 });
 const baseGround = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), groundMat);
@@ -128,21 +132,37 @@ baseGround.rotation.x = -Math.PI / 2; baseGround.position.y = -26; baseGround.re
 const borderMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
 function addStripRibbon(L, R, color, yLift) {
   const pos = [], idx = [];
-  for (let i = 0; i < L.length; i++) { pos.push(L[i].x, L[i].y + yLift, L[i].z, R[i].x, R[i].y + yLift, R[i].z); if (i < L.length - 1) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.85, side: THREE.DoubleSide })); m.receiveShadow = true; scene.add(m);
+  for (let i = 0; i < L.length; i++) {
+    pos.push(L[i].x, L[i].y + yLift, L[i].z, R[i].x, R[i].y + yLift, R[i].z);
+    if (i < L.length - 1) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.85, side: THREE.DoubleSide }));
+  m.receiveShadow = true; scene.add(m);
 }
 function addWhiteMarkings(centers, rights, width, yLift) {
   const lh = 0.75;
   for (const side of [-1, 1]) {
     const pos = [], idx = [];
-    for (let i = 0; i < centers.length; i++) { const c = centers[i].clone().addScaledVector(rights[i], side * (width / 2 - lh)); pos.push(c.x - rights[i].x * lh, c.y + yLift, c.z - rights[i].z * lh, c.x + rights[i].x * lh, c.y + yLift, c.z + rights[i].z * lh); if (i < centers.length - 1) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); scene.add(new THREE.Mesh(g, borderMat));
+    for (let i = 0; i < centers.length; i++) {
+      const c = centers[i].clone().addScaledVector(rights[i], side * (width / 2 - lh));
+      pos.push(c.x - rights[i].x * lh, c.y + yLift, c.z - rights[i].z * lh, c.x + rights[i].x * lh, c.y + yLift, c.z + rights[i].z * lh);
+      if (i < centers.length - 1) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+    scene.add(new THREE.Mesh(g, borderMat));
   }
   for (let i = 0; i < centers.length - 8; i += 20) {
     const pos = [], idx = [];
-    for (let j = 0; j < 8; j++) { const k = i + j, c = centers[k], r = rights[k]; pos.push(c.x - r.x * 0.65, c.y + yLift + 0.02, c.z - r.z * 0.65, c.x + r.x * 0.65, c.y + yLift + 0.02, c.z + r.z * 0.65); if (j < 7) { const a = j * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); scene.add(new THREE.Mesh(g, borderMat));
+    for (let j = 0; j < 8; j++) {
+      const k = i + j, c = centers[k], r = rights[k];
+      pos.push(c.x - r.x * 0.65, c.y + yLift + 0.02, c.z - r.z * 0.65, c.x + r.x * 0.65, c.y + yLift + 0.02, c.z + r.z * 0.65);
+      if (j < 7) { const a = j * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+    scene.add(new THREE.Mesh(g, borderMat));
   }
 }
 function buildRangeRibbon(tStart, tEnd, width, yLift, color, subRoad, zone = null) {
@@ -154,7 +174,8 @@ function buildRangeRibbon(tStart, tEnd, width, yLift, color, subRoad, zone = nul
     if (isGapAt(t, zone)) { flush(); continue; }
     const f = getFrame(t, subRoad), center = getBranchCenter(f, subRoad);
     C.push(center); Ri.push(f.right.clone());
-    L.push(center.clone().addScaledVector(f.right, -width / 2)); R.push(center.clone().addScaledVector(f.right, width / 2));
+    L.push(center.clone().addScaledVector(f.right, -width / 2));
+    R.push(center.clone().addScaledVector(f.right, width / 2));
   }
   flush();
 }
@@ -224,6 +245,17 @@ function buildHemisphereTunnel(zone, subRoad) {
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
   scene.add(new THREE.Mesh(g, shellMat));
+
+  // Entry portal beacons so the player clearly sees which branch enters the tunnel.
+  for (const edgeT of [zone.start + 0.004, zone.end - 0.004]) {
+    const f = getFrame(edgeT, subRoad), c = getBranchCenter(f, subRoad);
+    const archPts = [];
+    for (let a = 0; a <= arcSegs; a++) {
+      const theta = Math.PI * (a / arcSegs);
+      archPts.push(c.clone().addScaledVector(f.right, -Math.cos(theta) * (radius - 1)).add(new THREE.Vector3(0, Math.sin(theta) * (radius * 0.55), 0)));
+    }
+    scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(archPts), 14, 1.1, 6, false), rimMat));
+  }
 
   for (let i = 6; i < lenSegs - 5; i += 12) {
     const t = zone.start + (zone.end - zone.start) * (i / lenSegs), f = getFrame(t, subRoad), c = getBranchCenter(f, subRoad);
@@ -357,7 +389,7 @@ function createCar(color) {
 const player = createCar(0xe51d32); scene.add(player);
 const startFrame = getFrame(0, -1), playerPosition = startFrame.point.clone();
 let playerHeading = Math.atan2(startFrame.tangent.x, startFrame.tangent.z);
-let playerVy = 0, playerProgress = 0, lastLapAnnounced = 0, activeSubRoad = -1, speed = 0, rampCooldown = 0, collisionCooldown = 0;
+let playerVy = 0, playerProgress = 0, lapCheckpoint = false, lastLapAnnounced = 0, activeSubRoad = -1, speed = 0, rampCooldown = 0, collisionCooldown = 0;
 
 const BASE_MAX_SPEED = 470, MAX_NITRO = 1000;
 let nitro = 0, nitroTimer = 0, nitroMult = 1;
@@ -439,7 +471,7 @@ function getRoadSurfaceAt(pos, currentY, preferredSubRoad) {
       const f = getFrame(s.progress, sub), center = getBranchCenter(f, sub);
       const distXZ = Math.hypot(pos.x - center.x, pos.z - center.z);
       const distY = Math.abs(currentY - center.y) * 1.25;
-      const subPenalty = (zone && preferredSubRoad === sub) ? -36 : 0;
+      const subPenalty = (zone && preferredSubRoad === sub) ? -42 : 0;
       const score = distXZ + distY + subPenalty;
       if (!best || score < best.score) {
         best = { score, dist: distXZ, halfW: (zone ? subRoadWidth : roadWidth) / 2 + 10, inGap: isGapAt(s.progress, zone), progress: s.progress, subRoad: sub, center, tangent: f.tangent, zone, y: center.y };
@@ -462,6 +494,21 @@ function respawnAtNearestRoadAtZero(surface) {
 function showLapBanner(lapNum) {
   const el = document.getElementById('lapBanner'); el.textContent = `LAP ${lapNum} COMPLETE!`; el.style.display = 'block';
   clearTimeout(showLapBanner._t); showLapBanner._t = setTimeout(() => { el.style.display = 'none'; }, 2400);
+}
+
+function updateLapProgress(deltaProgress) {
+  const prevMod = ((playerProgress % 1) + 1) % 1;
+  playerProgress += deltaProgress;
+  const currMod = ((playerProgress % 1) + 1) % 1;
+  if (prevMod > 0.75) lapCheckpoint = true;
+  if (lapCheckpoint && currMod < prevMod && deltaProgress > 0) {
+    lapCheckpoint = false;
+    const completed = Math.floor(playerProgress + 1e-4);
+    if (completed > lastLapAnnounced && completed < totalLaps) {
+      lastLapAnnounced = completed;
+      showLapBanner(completed);
+    }
+  }
 }
 
 function updatePlayer(dt) {
@@ -492,7 +539,7 @@ function updatePlayer(dt) {
     }
   }
   const surface = getRoadSurfaceAt(playerPosition, player.position.y, activeSubRoad);
-  if (launchHoldTimer <= 0) activeSubRoad = surface.zone ? surface.subRoad : -1;
+  if (launchHoldTimer <= 0 && !airborne) activeSubRoad = surface.zone ? surface.subRoad : -1;
 
   if (rampCooldown <= 0) {
     for (const r of ramps) {
@@ -524,15 +571,15 @@ function updatePlayer(dt) {
     airborne = true;
     playerVy = -14;
     player.position.y += playerVy * dt;
-  } else if (onFlyoverDeck || onRoad || surface.zone) {
+  } else if (onFlyoverDeck || onRoad || (surface.zone && !surface.inGap && playerVy <= 0)) {
     airborne = false;
     playerVy = 0;
-    player.position.y = THREE.MathUtils.lerp(player.position.y, surface.y, 1 - Math.exp(-26 * dt));
+    player.position.y = surface.y;
     if (onRoad) rampBonusGranted = false;
   } else {
     airborne = false;
     playerVy = 0;
-    player.position.y = THREE.MathUtils.lerp(player.position.y, 0, 1 - Math.exp(-18 * dt));
+    player.position.y = 0;
     speed = Math.max(35, speed - 145 * dt);
     if (speed > 80) spawnYellowSparks(player.position);
   }
@@ -544,10 +591,7 @@ function updatePlayer(dt) {
   player.rotation.x = THREE.MathUtils.lerp(player.rotation.x, targetPitch, 1 - Math.exp(-12 * dt));
   player.rotation.y = playerHeading + spinYaw;
   player.rotation.z = THREE.MathUtils.lerp(player.rotation.z, -turn * 0.03 * (speed / 150), 1 - Math.exp(-12 * dt));
-  playerProgress += distance / trackLength;
-
-  const completedLaps = Math.floor(playerProgress + 1e-4);
-  if (completedLaps > lastLapAnnounced && completedLaps < totalLaps) { lastLapAnnounced = completedLaps; showLapBanner(completedLaps); }
+  updateLapProgress(distance / trackLength);
 }
 
 function placeAICar(car, progress, lane, subRoad) { const f = getFrame(progress, subRoad), c = getBranchCenter(f, subRoad), p = c.addScaledVector(f.right, lane * 0.65); car.position.set(p.x, c.y + (isGapAt(progress, f.zone) ? 18 : 0), p.z); car.rotation.y = Math.atan2(f.tangent.x, f.tangent.z); }
