@@ -28,9 +28,9 @@ This is the 470 km/h player edition of the 3D racing game, upgraded with online 
 
 ## Current game rules
 
-- Player maximum speed: 470 km/h.
+- Player maximum speed: 700 km/h.
 - AI maximum speed: 450 km/h.
 - Race length: 6 laps.
-- Automatic pit stop after lap 2.
+  
 
 Note: The server relays player positions; it does not yet implement authoritative physics or anti-cheat. Keep room links private with people you trust.
