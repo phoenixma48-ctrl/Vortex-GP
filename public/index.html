@@ -39,7 +39,7 @@ button{background:#00c9ee;color:#00131a;border:0;border-radius:8px;padding:15px 
   <div id="roomCode"></div><div id="inviteLink"></div><div class="multiRow"><button id="copyInviteButton" type="button">COPY INVITE LINK</button></div><div id="multiStatus">Connecting to multiplayer server…</div>
  </div>
  <h1>RACING CHAMPIONSHIP</h1>
- <p>6-LAP GRAND PRIX • SPLIT FLYOVER SUB-ROADS • RAMPS & BOOSTERS<br>W — Accelerate (470 KM/H) | S — Brake | A/D — Steer | SPACE — Handbrake</p>
+ <p>6-LAP GRAND PRIX • DOUBLE-WIDTH SPLIT ROADS • RAMPS & BOOSTERS<br>W — Accelerate (470 KM/H) | S — Brake | A/D — Steer | SPACE — Handbrake</p>
  <button id="startButton">START RACE</button>
 </div>
 <div id="help">W: ACCEL | S: BRAKE | A/D: STEER | SPACE: HANDBRAKE | FLYOVER SPLITS: FALLING RESPAWNS AT 0 KM/H</div>
@@ -49,8 +49,8 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.m
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87c9ed);
-scene.fog = new THREE.Fog(0x87c9ed, 420, 1400);
-const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 2600);
+scene.fog = new THREE.Fog(0x87c9ed, 420, 1500);
+const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 2800);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -64,28 +64,29 @@ sun.position.set(-180, 240, 120);
 sun.castShadow = true;
 scene.add(sun);
 
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(4600, 4600), new THREE.MeshStandardMaterial({ color: 0x32843b }));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(5200, 5200), new THREE.MeshStandardMaterial({ color: 0x32843b }));
 ground.rotation.x = -Math.PI / 2;
 ground.position.y = -0.2;
 ground.receiveShadow = true;
 scene.add(ground);
 
-// Longer circuit with split flyover sections (no invisible road gaps).
+// Longer circuit with double-width main & cleanly split flyover sub-roads.
 const trackPoints = [
   [-360,0,190],[-250,0,200],[-130,0,205],[0,0,200],[125,0,195],[240,0,175],
-  [340,0,120],[400,0,30],[405,-0, -75],[360,-0,-175],[270,-0,-240],[165,-0,-255],
-  [55,-0,-215],[-45,-0,-175],[-150,-0,-195],[-255,-0,-170],[-355,-0,-105],[-415,-0,-10],[-410,0,100]
+  [340,0,120],[400,0,30],[405,0,-75],[360,0,-175],[270,0,-240],[165,0,-255],
+  [55,0,-215],[-45,0,-175],[-150,0,-195],[-255,0,-170],[-355,0,-105],[-415,0,-10],[-410,0,100]
 ].map(p => new THREE.Vector3(p[0] * 1.45, p[1], p[2] * 1.45));
 
 const curve = new THREE.CatmullRomCurve3(trackPoints, true, 'catmullrom', 0.16);
 const trackLength = curve.getLength();
-const roadWidth = 30;
+const roadWidth = 60;      // Doubled from 30
+const subRoadWidth = 32;   // Doubled from 16
 const segments = 2200;
 const totalLaps = 6;
 
 const SPLIT_ZONES = [
-  { start: 0.16, end: 0.36, leftOffset: -19, rightOffset: 19, liftA: 18, liftB: 4 },
-  { start: 0.60, end: 0.78, leftOffset: -17, rightOffset: 17, liftA: 12, liftB: 2 }
+  { start: 0.16, end: 0.36, leftOffset: -24, rightOffset: 24, liftA: 18, liftB: 4 },
+  { start: 0.60, end: 0.78, leftOffset: -22, rightOffset: 22, liftA: 12, liftB: 2 }
 ];
 
 function getSplitZone(t) {
@@ -117,37 +118,91 @@ for (let i = 0; i < 2400; i++) {
   trackSamples.push({ progress: i / 2400, point: f.point.clone(), right: f.right.clone(), tangent: f.tangent.clone(), zone: f.zone });
 }
 
-function buildRibbon(width, yLift, color, subRoad) {
-  const pos = [], idx = [], uv = [];
-  for (let i = 0; i <= segments; i++) {
-    const t = i / segments;
+// Helper to draw a ribbon segment with solid white edge borders & dashed white center line.
+const borderMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+function addStripRibbon(pointsLeft, pointsRight, color, yLift) {
+  const pos = [], idx = [];
+  for (let i = 0; i < pointsLeft.length; i++) {
+    const L = pointsLeft[i], R = pointsRight[i];
+    pos.push(L.x, L.y + yLift, L.z, R.x, R.y + yLift, R.z);
+    if (i < pointsLeft.length - 1) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.88, side: THREE.DoubleSide }));
+  m.receiveShadow = true;
+  scene.add(m);
+}
+
+function addWhiteMarkings(centers, rights, width, yLift) {
+  const lineHalf = 0.45;
+  // Left & right solid white borders
+  for (const side of [-1, 1]) {
+    const pos = [], idx = [];
+    for (let i = 0; i < centers.length; i++) {
+      const c = centers[i].clone().addScaledVector(rights[i], side * (width / 2 - lineHalf));
+      const L = c.clone().addScaledVector(rights[i], -lineHalf);
+      const R = c.clone().addScaledVector(rights[i], lineHalf);
+      pos.push(L.x, L.y + yLift, L.z, R.x, R.y + yLift, R.z);
+      if (i < centers.length - 1) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    scene.add(new THREE.Mesh(g, borderMat));
+  }
+  // Dashed white center line
+  const dashLen = 8, gapLen = 10;
+  for (let i = 0; i < centers.length - dashLen; i += dashLen + gapLen) {
+    const pos = [], idx = [];
+    for (let j = 0; j < dashLen; j++) {
+      const k = i + j;
+      const L = centers[k].clone().addScaledVector(rights[k], -0.4);
+      const R = centers[k].clone().addScaledVector(rights[k], 0.4);
+      pos.push(L.x, L.y + yLift + 0.02, L.z, R.x, R.y + yLift + 0.02, R.z);
+      if (j < dashLen - 1) { const a = j * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    scene.add(new THREE.Mesh(g, borderMat));
+  }
+}
+
+function buildRangeRibbon(tStart, tEnd, width, yLift, color, subRoad) {
+  const steps = Math.max(20, Math.round((tEnd - tStart) * segments));
+  const L = [], R = [], C = [], Ri = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = tStart + (tEnd - tStart) * (i / steps);
     const f = getFrame(t, subRoad);
     const center = f.point.clone();
     if (f.zone && subRoad === 0) center.addScaledVector(f.right, f.zone.leftOffset);
     if (f.zone && subRoad === 1) center.addScaledVector(f.right, f.zone.rightOffset);
-    const L = center.clone().addScaledVector(f.right, -width / 2);
-    const R = center.clone().addScaledVector(f.right, width / 2);
-    pos.push(L.x, L.y + yLift, L.z, R.x, R.y + yLift, R.z);
-    uv.push(0, t * 80, 1, t * 80);
-    if (i < segments) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    C.push(center); Ri.push(f.right.clone());
+    L.push(center.clone().addScaledVector(f.right, -width / 2));
+    R.push(center.clone().addScaledVector(f.right, width / 2));
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.88, side: THREE.DoubleSide }));
-  mesh.receiveShadow = true;
-  scene.add(mesh);
-  return mesh;
+  addStripRibbon(L, R, color, yLift);
+  addWhiteMarkings(C, Ri, width, yLift + 0.08);
 }
 
-// Main road outside splits, plus upper flyover sub-road (0) and lower sub-road (1).
-buildRibbon(roadWidth, 0.04, 0x292d32, -1);
-buildRibbon(16, 0.08, 0x3b3347, 0);
-buildRibbon(16, 0.05, 0x243440, 1);
+// Build non-overlapping main road segments outside split zones.
+const mainRanges = [
+  [0, SPLIT_ZONES[0].start],
+  [SPLIT_ZONES[0].end, SPLIT_ZONES[1].start],
+  [SPLIT_ZONES[1].end, 1]
+];
+mainRanges.forEach(([s, e]) => buildRangeRibbon(s, e, roadWidth, 0.04, 0x262a30, -1));
 
-// Pillars under elevated flyover sub-road so it never floats.
+// Build distinct upper (0) and lower (1) sub-roads inside split zones.
+SPLIT_ZONES.forEach(z => {
+  buildRangeRibbon(z.start, z.end, subRoadWidth, 0.08, 0x3b3347, 0);
+  buildRangeRibbon(z.start, z.end, subRoadWidth, 0.05, 0x1f3542, 1);
+});
+
+// Pillars under elevated flyover sub-road.
 const pillarMat = new THREE.MeshStandardMaterial({ color: 0x6f7b85, metalness: 0.25, roughness: 0.8 });
 for (let i = 0; i < segments; i += 14) {
   const t = i / segments;
@@ -155,66 +210,54 @@ for (let i = 0; i < segments; i += 14) {
   if (f.zone && f.point.y > 2.2) {
     const c = f.point.clone().addScaledVector(f.right, f.zone.leftOffset);
     for (const s of [-1, 1]) {
-      const p = c.clone().addScaledVector(f.right, s * 7.2);
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.4, f.point.y, 1.4), pillarMat);
+      const p = c.clone().addScaledVector(f.right, s * (subRoadWidth / 2 - 2));
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.6, f.point.y, 1.6), pillarMat);
       pillar.position.set(p.x, f.point.y / 2, p.z);
       scene.add(pillar);
     }
   }
 }
 
-// Ramps (styled like the glowing angled ramp in the reference image) and boosters.
-const ramps = [];
-const boosters = [];
+// Glowing ramps & speed boosters.
+const ramps = [], boosters = [];
 const rampMat = new THREE.MeshStandardMaterial({ color: 0xe638b8, emissive: 0x8d1577, emissiveIntensity: 0.85, roughness: 0.25, metalness: 0.4, side: THREE.DoubleSide });
 const boostMat = new THREE.MeshStandardMaterial({ color: 0x00f5ff, emissive: 0x0099cc, emissiveIntensity: 1.1, roughness: 0.2 });
 
 function addRamp(progress, subRoad, lateralOffset = 0, launchVy = 15, boostSpeed = 540) {
   const f = getFrame(progress, subRoad);
-  const center = f.point.clone().addScaledVector(f.right, lateralOffset);
-  const ramp = new THREE.Mesh(new THREE.BoxGeometry(9.5, 0.7, 15), rampMat);
+  const center = f.point.clone();
+  if (f.zone && subRoad === 0) center.addScaledVector(f.right, f.zone.leftOffset);
+  if (f.zone && subRoad === 1) center.addScaledVector(f.right, f.zone.rightOffset);
+  center.addScaledVector(f.right, lateralOffset);
+  const ramp = new THREE.Mesh(new THREE.BoxGeometry(11, 0.7, 16), rampMat);
   ramp.position.copy(center).add(new THREE.Vector3(0, 1.4, 0));
   ramp.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
   ramp.rotateX(-0.22);
   scene.add(ramp);
-  ramps.push({ id: `ramp-${progress}-${subRoad}-${lateralOffset}`, pos: center.clone(), progress, subRoad, lateralOffset, launchVy, boostSpeed });
+  ramps.push({ id: `ramp-${progress}-${subRoad}-${lateralOffset}`, pos: center.clone(), launchVy, boostSpeed });
 }
-
 function addBooster(progress, subRoad, lateralOffset = 0, targetSpeed = 585) {
   const f = getFrame(progress, subRoad);
-  const center = f.point.clone().addScaledVector(f.right, lateralOffset);
-  const pad = new THREE.Mesh(new THREE.BoxGeometry(8.5, 0.25, 11), boostMat);
-  pad.position.copy(center).add(new THREE.Vector3(0, 0.22, 0));
+  const center = f.point.clone();
+  if (f.zone && subRoad === 0) center.addScaledVector(f.right, f.zone.leftOffset);
+  if (f.zone && subRoad === 1) center.addScaledVector(f.right, f.zone.rightOffset);
+  center.addScaledVector(f.right, lateralOffset);
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(10, 0.25, 12), boostMat);
+  pad.position.copy(center).add(new THREE.Vector3(0, 0.24, 0));
   pad.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
   scene.add(pad);
-  boosters.push({ id: `boost-${progress}-${subRoad}-${lateralOffset}`, pos: center.clone(), progress, subRoad, lateralOffset, targetSpeed });
+  boosters.push({ id: `boost-${progress}-${subRoad}-${lateralOffset}`, pos: center.clone(), targetSpeed });
 }
 
-[
-  [0.08, -1, 0, 13, 520],
-  [0.18, 0, 0, 16, 550],
-  [0.27, 1, 0, 14, 535],
-  [0.46, -1, -5, 14, 540],
-  [0.64, 0, 0, 17, 560],
-  [0.86, -1, 4, 14, 540]
-].forEach(args => addRamp(...args));
-
-[
-  [0.04, -1, 0, 575],
-  [0.13, -1, -6, 585],
-  [0.22, 0, 0, 600],
-  [0.31, 1, 0, 590],
-  [0.52, -1, 5, 585],
-  [0.70, 0, 0, 605],
-  [0.92, -1, 0, 590]
-].forEach(args => addBooster(...args));
+[[0.08,-1,0,13,520],[0.18,0,0,16,550],[0.27,1,0,14,535],[0.46,-1,-10,14,540],[0.64,0,0,17,560],[0.86,-1,8,14,540]].forEach(a => addRamp(...a));
+[[0.04,-1,0,575],[0.13,-1,-10,585],[0.22,0,0,600],[0.31,1,0,590],[0.52,-1,10,585],[0.70,0,0,605],[0.92,-1,0,590]].forEach(a => addBooster(...a));
 
 // Trees & start gantry.
 const trunkMat = new THREE.MeshStandardMaterial({ color: 0x684323 });
 const leafMat = new THREE.MeshStandardMaterial({ color: 0x17652b });
-for (let i = 0; i < 360; i++) {
-  const x = (Math.random() - 0.5) * 1500, z = (Math.random() - 0.5) * 1300;
-  if (trackSamples.some((s, idx) => idx % 30 === 0 && Math.hypot(x - s.point.x, z - s.point.z) < 42)) continue;
+for (let i = 0; i < 340; i++) {
+  const x = (Math.random() - 0.5) * 1600, z = (Math.random() - 0.5) * 1400;
+  if (trackSamples.some((s, idx) => idx % 30 === 0 && Math.hypot(x - s.point.x, z - s.point.z) < 68)) continue;
   const tree = new THREE.Group();
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.6, 3.5, 7), trunkMat); trunk.position.y = 1.75;
   const leaves = new THREE.Mesh(new THREE.ConeGeometry(3, 8, 8), leafMat); leaves.position.y = 6;
@@ -223,8 +266,8 @@ for (let i = 0; i < 360; i++) {
 
 const gantry = new THREE.Group();
 const gMat = new THREE.MeshStandardMaterial({ color: 0x222a33, metalness: 0.5 });
-for (const x of [-18, 18]) { const post = new THREE.Mesh(new THREE.BoxGeometry(1, 12, 1), gMat); post.position.set(x, 6, 0); gantry.add(post); }
-const beam = new THREE.Mesh(new THREE.BoxGeometry(37, 1.3, 1.3), gMat); beam.position.y = 12; gantry.add(beam);
+for (const x of [-31, 31]) { const post = new THREE.Mesh(new THREE.BoxGeometry(1.2, 13, 1.2), gMat); post.position.set(x, 6.5, 0); gantry.add(post); }
+const beam = new THREE.Mesh(new THREE.BoxGeometry(64, 1.4, 1.4), gMat); beam.position.y = 13; gantry.add(beam);
 gantry.position.copy(getFrame(0, -1).point);
 scene.add(gantry);
 
@@ -249,29 +292,25 @@ const playerPosition = startFrame.point.clone();
 let playerHeading = Math.atan2(startFrame.tangent.x, startFrame.tangent.z);
 let playerVy = 0, playerProgress = 0, activeSubRoad = -1, speed = 0, boostTimer = 0, rampCooldown = 0, collisionCooldown = 0;
 let pitStopDone = false, pitStopActive = false, pitStopTimer = 0;
-const pitBoxCenter = getFrame(0.06, -1).point.clone().addScaledVector(getFrame(0.06, -1).right, roadWidth / 2 + 12);
 const pitFrame = getFrame(0.06, -1);
+const pitBoxCenter = pitFrame.point.clone().addScaledVector(pitFrame.right, roadWidth / 2 + 12);
 
 const aiColors = [0x1478ff,0xffd21c,0xf1f1f1,0x18b66a,0xff7a18,0x9b59ff,0x00c7b7,0xff4fa3,0xb8c3cc];
 const aiNames = ['Blue Falcon','Yellow Arrow','Silver Storm','Green Viper','Orange Comet','Purple Flash','Teal Rocket','Pink Panther','Titanium'];
 const ai = aiColors.map((color, i) => ({
-  mesh: createCar(color), progress: -(i + 1) * 0.005, lane: (i % 3 - 1) * 5, subRoad: i % 2,
+  mesh: createCar(color), progress: -(i + 1) * 0.005, lane: (i % 3 - 1) * 10, subRoad: i % 2,
   speed: 450, pitStopDone: false, pitTimer: 0, name: aiNames[i]
 }));
 ai.forEach(a => scene.add(a.mesh));
 
-// Multiplayer with room snapshot sync, minimap markers, and standings.
+// Multiplayer sync
 const socket = window.io ? io() : null;
 let multiplayerRoom = '', multiplayerHost = false, multiplayerReady = false, networkSendClock = 0;
 const remotePlayers = new Map();
 const remoteColors = [0x00e5ff,0xff8c42,0xc77dff,0x7cff6b,0xff5c9a,0xffe45c,0xffffff];
-const roomInput = document.getElementById('roomInput');
-const multiStatus = document.getElementById('multiStatus');
-const roomCodeDisplay = document.getElementById('roomCode');
-const inviteLinkDisplay = document.getElementById('inviteLink');
-
-function setMultiStatus(msg) { multiStatus.textContent = msg; }
-function normalizeRoom(v) { return v.toLowerCase().trim().replace(/[^a-z-]/g, '').replace(/-+/g, '-'); }
+const roomInput = document.getElementById('roomInput'), multiStatus = document.getElementById('multiStatus'), roomCodeDisplay = document.getElementById('roomCode'), inviteLinkDisplay = document.getElementById('inviteLink');
+const setMultiStatus = msg => multiStatus.textContent = msg;
+const normalizeRoom = v => v.toLowerCase().trim().replace(/[^a-z-]/g, '').replace(/-+/g, '-');
 function showRoom(code) {
   multiplayerRoom = code; roomInput.value = code; roomCodeDisplay.textContent = 'ROOM CODE: ' + code;
   const invite = new URL(location.href); invite.searchParams.set('room', code); inviteLinkDisplay.textContent = invite.toString();
@@ -288,11 +327,11 @@ function upsertRemote(state) {
   other.target = state; other.name = state.name || other.name; other.speed = state.speed || 0; other.progress = state.progress || 0;
 }
 function joinRoom(code) {
-  if (!socket?.connected) { setMultiStatus('Server is not connected yet.'); return; }
+  if (!socket?.connected) return setMultiStatus('Server is not connected yet.');
   const clean = normalizeRoom(code);
-  if (!clean) { setMultiStatus('Enter a valid five-word room code.'); return; }
+  if (!clean) return setMultiStatus('Enter a valid five-word room code.');
   socket.emit('join-room', clean, res => {
-    if (!res?.ok) { setMultiStatus(res?.error || 'Could not join that room.'); return; }
+    if (!res?.ok) return setMultiStatus(res?.error || 'Could not join that room.');
     multiplayerHost = false; multiplayerReady = true; showRoom(res.code);
     (res.roster || []).forEach(upsertRemote);
     setMultiStatus(`Joined! ${res.players} racer(s) in this room.`);
@@ -310,9 +349,9 @@ if (socket) {
   socket.on('race-start', () => { if (!raceStarted && !countdownActive && !finished) startCountdownForRoom(); });
 }
 document.getElementById('createRoomButton').addEventListener('click', () => {
-  if (!socket?.connected) { setMultiStatus('Waiting for server connection…'); return; }
+  if (!socket?.connected) return setMultiStatus('Waiting for server connection…');
   socket.emit('create-room', res => {
-    if (!res?.ok) { setMultiStatus(res?.error || 'Could not create room.'); return; }
+    if (!res?.ok) return setMultiStatus(res?.error || 'Could not create room.');
     multiplayerHost = true; multiplayerReady = true; showRoom(res.code);
     setMultiStatus('Room created! Share the invite link with your friends.');
   });
@@ -336,13 +375,8 @@ function updateRemotePlayers(dt) {
 }
 function sendMyNetworkState(dt) {
   if (!socket || !multiplayerReady || !multiplayerRoom) return;
-  networkSendClock += dt;
-  if (networkSendClock < 0.05) return;
-  networkSendClock = 0;
-  socket.emit('player-state', {
-    x: playerPosition.x, y: player.position.y, z: playerPosition.z, vy: playerVy,
-    heading: playerHeading, speed, progress: playerProgress, subRoad: activeSubRoad, name: 'RACER'
-  });
+  networkSendClock += dt; if (networkSendClock < 0.05) return; networkSendClock = 0;
+  socket.emit('player-state', { x: playerPosition.x, y: player.position.y, z: playerPosition.z, vy: playerVy, heading: playerHeading, speed, progress: playerProgress, subRoad: activeSubRoad, name: 'RACER' });
 }
 
 const keys = {};
@@ -359,13 +393,10 @@ function getRoadSurfaceAt(pos, preferredSubRoad) {
       const center = f.point.clone();
       if (f.zone && sub === 0) center.addScaledVector(f.right, f.zone.leftOffset);
       if (f.zone && sub === 1) center.addScaledVector(f.right, f.zone.rightOffset);
-      const dx = pos.x - center.x, dz = pos.z - center.z;
-      const dist = Math.hypot(dx, dz);
-      const halfW = f.zone ? 9.5 : roadWidth / 2 + 2;
-      const score = dist + (sub === preferredSubRoad ? -3 : 0);
-      if (!best || score < best.score) {
-        best = { score, dist, halfW, progress: s.progress, subRoad: sub, center, tangent: f.tangent, right: f.right, zone: f.zone, y: center.y };
-      }
+      const dist = Math.hypot(pos.x - center.x, pos.z - center.z);
+      const halfW = f.zone ? subRoadWidth / 2 + 1 : roadWidth / 2 + 2;
+      const score = dist + (sub === preferredSubRoad ? -4 : 0);
+      if (!best || score < best.score) best = { score, dist, halfW, progress: s.progress, subRoad: sub, center, tangent: f.tangent, right: f.right, zone: f.zone, y: center.y };
     }
   }
   return best;
@@ -378,9 +409,7 @@ function respawnAtNearestRoadAtZero(surface) {
   player.position.set(surface.center.x, surface.y, surface.center.z);
   playerHeading = Math.atan2(surface.tangent.x, surface.tangent.z);
   player.rotation.set(0, playerHeading, 0);
-  playerVy = 0;
-  speed = 0;
-  boostTimer = 0;
+  playerVy = 0; speed = 0; boostTimer = 0;
 }
 
 function updatePlayer(dt) {
@@ -421,50 +450,32 @@ function updatePlayer(dt) {
   const surface = getRoadSurfaceAt(playerPosition, activeSubRoad);
   activeSubRoad = surface.subRoad;
 
-  // Ramps & speed boosters.
   if (rampCooldown <= 0) {
     for (const r of ramps) {
-      if (Math.hypot(playerPosition.x - r.pos.x, playerPosition.z - r.pos.z) < 8.5 && Math.abs(player.position.y - r.pos.y) < 5) {
-        playerVy = Math.max(playerVy, r.launchVy);
-        speed = Math.max(speed, r.boostSpeed);
-        boostTimer = 2.0;
-        rampCooldown = 1.0;
-        socket?.emit('boost-triggered', { boosterId: r.id });
-        break;
+      if (Math.hypot(playerPosition.x - r.pos.x, playerPosition.z - r.pos.z) < 9.5 && Math.abs(player.position.y - r.pos.y) < 5) {
+        playerVy = Math.max(playerVy, r.launchVy); speed = Math.max(speed, r.boostSpeed); boostTimer = 2.0; rampCooldown = 1.0;
+        socket?.emit('boost-triggered', { boosterId: r.id }); break;
       }
     }
     for (const b of boosters) {
-      if (Math.hypot(playerPosition.x - b.pos.x, playerPosition.z - b.pos.z) < 7.5 && Math.abs(player.position.y - b.pos.y) < 4) {
-        speed = Math.max(speed, b.targetSpeed);
-        boostTimer = 2.5;
-        rampCooldown = 0.8;
-        socket?.emit('boost-triggered', { boosterId: b.id });
-        break;
+      if (Math.hypot(playerPosition.x - b.pos.x, playerPosition.z - b.pos.z) < 8.5 && Math.abs(player.position.y - b.pos.y) < 4) {
+        speed = Math.max(speed, b.targetSpeed); boostTimer = 2.5; rampCooldown = 0.8;
+        socket?.emit('boost-triggered', { boosterId: b.id }); break;
       }
     }
   }
 
-  // Gravity & flyover fall detection (replaces flying off split roads).
   const gravity = 38;
   const supported = surface.dist <= surface.halfW && player.position.y <= surface.y + 1.35 && playerVy <= 2.5;
-  if (supported) {
-    player.position.y = surface.y;
-    playerVy = 0;
-  } else {
-    playerVy -= gravity * dt;
-    player.position.y += playerVy * dt;
-    if (player.position.y <= Math.min(0.15, surface.y - 4.5) && surface.dist > surface.halfW * 0.85) {
-      respawnAtNearestRoadAtZero(surface);
-      return;
-    }
-    if (player.position.y < -1.5) {
-      respawnAtNearestRoadAtZero(surface);
-      return;
+  if (supported) { player.position.y = surface.y; playerVy = 0; }
+  else {
+    playerVy -= gravity * dt; player.position.y += playerVy * dt;
+    if ((player.position.y <= Math.min(0.15, surface.y - 4.5) && surface.dist > surface.halfW * 0.85) || player.position.y < -1.5) {
+      respawnAtNearestRoadAtZero(surface); return;
     }
   }
 
-  player.position.x = playerPosition.x;
-  player.position.z = playerPosition.z;
+  player.position.x = playerPosition.x; player.position.z = playerPosition.z;
   player.rotation.set(playerVy > 1 ? -0.14 : 0, playerHeading, -turn * 0.045 * (speed / 100));
 
   playerProgress += distance / trackLength;
@@ -481,7 +492,7 @@ function placeAICar(car, progress, lane, subRoad) {
   const c = f.point.clone();
   if (f.zone && subRoad === 0) c.addScaledVector(f.right, f.zone.leftOffset);
   if (f.zone && subRoad === 1) c.addScaledVector(f.right, f.zone.rightOffset);
-  const p = c.addScaledVector(f.right, f.zone ? lane * 0.35 : lane);
+  const p = c.addScaledVector(f.right, f.zone ? lane * 0.5 : lane);
   car.position.set(p.x, c.y, p.z);
   car.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
 }
@@ -495,12 +506,11 @@ function updateAI(dt) {
 }
 
 function getStandings() {
-  const racers = [
+  return [
     { name: 'YOU', progress: playerProgress },
     ...ai.map(a => ({ name: a.name, progress: a.progress })),
     ...[...remotePlayers.values()].map(r => ({ name: r.name || 'FRIEND', progress: r.progress || 0 }))
-  ];
-  return racers.sort((a, b) => b.progress - a.progress);
+  ].sort((a, b) => b.progress - a.progress);
 }
 
 const mapCanvas = document.getElementById('map'), mapCtx = mapCanvas.getContext('2d');
@@ -514,7 +524,8 @@ function drawMap() {
   const mp = p => ({ x: ox + (p.x - minX) * scale, y: oy + (p.z - minZ) * scale });
   ctx.beginPath();
   trackSamples.forEach((s, i) => { const q = mp(s.point); if (i === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y); });
-  ctx.closePath(); ctx.strokeStyle = '#606a72'; ctx.lineWidth = roadWidth * scale; ctx.stroke();
+  ctx.closePath(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = roadWidth * scale + 3; ctx.stroke();
+  ctx.strokeStyle = '#2d333a'; ctx.lineWidth = roadWidth * scale; ctx.stroke();
   const dot = (pos, color) => { const q = mp(pos); ctx.beginPath(); ctx.arc(q.x, q.y, 8, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke(); };
   ai.forEach((a, i) => dot(a.mesh.position, aiColors[i] ? '#' + aiColors[i].toString(16).padStart(6, '0') : '#38f'));
   remotePlayers.forEach(r => dot(r.mesh.position, '#c77dff'));
@@ -544,9 +555,9 @@ function finishRace() {
 const cameraTarget = new THREE.Vector3();
 function updateCamera(dt) {
   const bx = -Math.sin(playerHeading), bz = -Math.cos(playerHeading);
-  const desired = new THREE.Vector3(player.position.x + bx * 17, player.position.y + 8.2, player.position.z + bz * 17);
+  const desired = new THREE.Vector3(player.position.x + bx * 18, player.position.y + 8.8, player.position.z + bz * 18);
   camera.position.lerp(desired, 1 - Math.exp(-5 * dt));
-  cameraTarget.set(player.position.x + Math.sin(playerHeading) * 11, player.position.y + 1.4, player.position.z + Math.cos(playerHeading) * 11);
+  cameraTarget.set(player.position.x + Math.sin(playerHeading) * 12, player.position.y + 1.4, player.position.z + Math.cos(playerHeading) * 12);
   camera.lookAt(cameraTarget);
 }
 
