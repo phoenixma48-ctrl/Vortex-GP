@@ -25,11 +25,11 @@ button{background:#00c9ee;color:#00131a;border:0;border-radius:8px;padding:15px 
 <body>
 <div id="hud">
  <div class="panel"><div class="small">POSITION</div><div class="big" id="position">1 / 10</div></div>
- <div class="panel"><div class="small">LAP</div><div class="big" id="lap">1 / 6</div></div>
+ <div class="panel"><div class="small">LAP</div><div class="big" id="lap">1 / 3</div></div>
  <div class="panel"><div class="small">SPEED</div><div class="big" id="speed">0 KM/H</div></div>
  <div class="panel"><div class="small">TIME</div><div class="big" id="timer">00:00</div></div>
 </div>
-<div id="mapBox"><div id="mapTitle">GRAND PRIX • LIVE</div><canvas id="map" width="420" height="330"></canvas><div id="legend">🔴 YOU &nbsp; 🟣 FRIENDS &nbsp; 🔵 🟡 AI</div></div>
+<div id="mapBox"><div id="mapTitle">GRAND PRIX • SPLIT MAP</div><canvas id="map" width="420" height="330"></canvas><div id="legend">🔴 YOU &nbsp; 🟣 FRIENDS &nbsp; 🔵 🟡 AI</div></div>
 <div id="countdown">3</div><div id="pitNotice">PIT STOP — TYRE CHANGE IN PROGRESS</div>
 <div id="centerMessage">
  <div id="multiPanel">
@@ -39,18 +39,19 @@ button{background:#00c9ee;color:#00131a;border:0;border-radius:8px;padding:15px 
   <div id="roomCode"></div><div id="inviteLink"></div><div class="multiRow"><button id="copyInviteButton" type="button">COPY INVITE LINK</button></div><div id="multiStatus">Connecting to multiplayer server…</div>
  </div>
  <h1>RACING CHAMPIONSHIP</h1>
- <p>6-LAP GRAND PRIX • DOUBLE-WIDTH SPLIT ROADS • RAMPS & BOOSTERS<br>W — Accelerate (470 KM/H) | S — Brake | A/D — Steer | SPACE — Handbrake</p>
+ <p>3-LAP MEGA CIRCUIT • 4 FLYOVER GAPS • EQUAL-WIDTH SPLIT ROADS<br>W — Accelerate (470 KM/H) | S — Brake | A/D — Steer | SPACE — Handbrake</p>
  <button id="startButton">START RACE</button>
 </div>
-<div id="help">W: ACCEL | S: BRAKE | A/D: STEER | SPACE: HANDBRAKE | FLYOVER SPLITS: FALLING RESPAWNS AT 0 KM/H</div>
+<div id="help">W: ACCEL | S: BRAKE | A/D: STEER | SPACE: HANDBRAKE | HIT RAMPS TO CLEAR FLYOVER GAPS</div>
 
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87c9ed);
-scene.fog = new THREE.Fog(0x87c9ed, 420, 1500);
-const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 2800);
+// Tighter fog blocks line-of-sight to adjacent flyover sub-roads.
+scene.fog = new THREE.Fog(0x87c9ed, 140, 560);
+const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 3600);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -60,38 +61,47 @@ document.body.appendChild(renderer.domElement);
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0x477044, 2));
 const sun = new THREE.DirectionalLight(0xffffff, 2);
-sun.position.set(-180, 240, 120);
+sun.position.set(-280, 340, 180);
 sun.castShadow = true;
 scene.add(sun);
 
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(5200, 5200), new THREE.MeshStandardMaterial({ color: 0x32843b }));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(9600, 9600), new THREE.MeshStandardMaterial({ color: 0x2f7d38 }));
 ground.rotation.x = -Math.PI / 2;
 ground.position.y = -0.2;
 ground.receiveShadow = true;
 scene.add(ground);
 
-// Longer circuit with double-width main & cleanly split flyover sub-roads.
+// 2x longer circuit with 3 laps.
 const trackPoints = [
-  [-360,0,190],[-250,0,200],[-130,0,205],[0,0,200],[125,0,195],[240,0,175],
-  [340,0,120],[400,0,30],[405,0,-75],[360,0,-175],[270,0,-240],[165,0,-255],
-  [55,0,-215],[-45,0,-175],[-150,0,-195],[-255,0,-170],[-355,0,-105],[-415,0,-10],[-410,0,100]
-].map(p => new THREE.Vector3(p[0] * 1.45, p[1], p[2] * 1.45));
+  [-420,0,220],[-270,0,245],[-110,0,255],[60,0,240],[230,0,220],[380,0,175],
+  [495,0,90],[540,0,-30],[520,0,-165],[435,0,-275],[305,0,-355],[155,0,-380],
+  [10,0,-335],[-115,0,-275],[-245,0,-310],[-385,0,-275],[-505,0,-185],[-565,0,-55],[-545,0,95]
+].map(p => new THREE.Vector3(p[0] * 2.1, p[1], p[2] * 2.1));
 
 const curve = new THREE.CatmullRomCurve3(trackPoints, true, 'catmullrom', 0.16);
 const trackLength = curve.getLength();
-const roadWidth = 60;      // Doubled from 30
-const subRoadWidth = 32;   // Doubled from 16
-const segments = 2200;
-const totalLaps = 6;
+const roadWidth = 60;      // Equal width for main road and sub-roads
+const subRoadWidth = 60;
+const segments = 3200;
+const totalLaps = 3;
 
+// Multiple flyover split zones; each has a physical launch gap requiring ramp flight.
 const SPLIT_ZONES = [
-  { start: 0.16, end: 0.36, leftOffset: -24, rightOffset: 24, liftA: 18, liftB: 4 },
-  { start: 0.60, end: 0.78, leftOffset: -22, rightOffset: 22, liftA: 12, liftB: 2 }
+  { start: 0.10, end: 0.22, gapStart: 0.152, gapEnd: 0.172, leftOffset: -135, rightOffset: 135, liftA: 24, liftB: 10 },
+  { start: 0.34, end: 0.46, gapStart: 0.392, gapEnd: 0.412, leftOffset: -145, rightOffset: 145, liftA: 28, liftB: 12 },
+  { start: 0.58, end: 0.70, gapStart: 0.632, gapEnd: 0.652, leftOffset: -140, rightOffset: 140, liftA: 22, liftB: 8 },
+  { start: 0.80, end: 0.92, gapStart: 0.852, gapEnd: 0.872, leftOffset: -135, rightOffset: 135, liftA: 26, liftB: 14 }
 ];
 
 function getSplitZone(t) {
   const w = ((t % 1) + 1) % 1;
   return SPLIT_ZONES.find(z => w >= z.start && w <= z.end) || null;
+}
+
+function isGapAt(t, zone) {
+  if (!zone) return false;
+  const w = ((t % 1) + 1) % 1;
+  return w >= zone.gapStart && w <= zone.gapEnd;
 }
 
 function getFrame(progress, subRoad = -1) {
@@ -103,7 +113,7 @@ function getFrame(progress, subRoad = -1) {
   let y = 0;
   if (zone) {
     const u = (t - zone.start) / (zone.end - zone.start);
-    const arch = Math.pow(Math.sin(Math.PI * u), 1.15);
+    const arch = Math.pow(Math.sin(Math.PI * u), 1.1);
     if (subRoad === 0) y = arch * zone.liftA;
     else if (subRoad === 1) y = arch * zone.liftB;
     else y = arch * (zone.liftA * 0.5 + zone.liftB * 0.5);
@@ -112,13 +122,20 @@ function getFrame(progress, subRoad = -1) {
   return { point, tangent, right, zone };
 }
 
-const trackSamples = [];
-for (let i = 0; i < 2400; i++) {
-  const f = getFrame(i / 2400, -1);
-  trackSamples.push({ progress: i / 2400, point: f.point.clone(), right: f.right.clone(), tangent: f.tangent.clone(), zone: f.zone });
+function getBranchCenter(f, subRoad) {
+  const c = f.point.clone();
+  if (f.zone && subRoad === 0) c.addScaledVector(f.right, f.zone.leftOffset);
+  if (f.zone && subRoad === 1) c.addScaledVector(f.right, f.zone.rightOffset);
+  return c;
 }
 
-// Helper to draw a ribbon segment with solid white edge borders & dashed white center line.
+const trackSamples = [];
+for (let i = 0; i < 3000; i++) {
+  const t = i / 3000;
+  const f = getFrame(t, -1);
+  trackSamples.push({ progress: t, point: f.point.clone(), right: f.right.clone(), tangent: f.tangent.clone(), zone: f.zone });
+}
+
 const borderMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
 function addStripRibbon(pointsLeft, pointsRight, color, yLift) {
   const pos = [], idx = [];
@@ -137,8 +154,7 @@ function addStripRibbon(pointsLeft, pointsRight, color, yLift) {
 }
 
 function addWhiteMarkings(centers, rights, width, yLift) {
-  const lineHalf = 0.45;
-  // Left & right solid white borders
+  const lineHalf = 0.6;
   for (const side of [-1, 1]) {
     const pos = [], idx = [];
     for (let i = 0; i < centers.length; i++) {
@@ -153,14 +169,13 @@ function addWhiteMarkings(centers, rights, width, yLift) {
     g.setIndex(idx);
     scene.add(new THREE.Mesh(g, borderMat));
   }
-  // Dashed white center line
-  const dashLen = 8, gapLen = 10;
+  const dashLen = 8, gapLen = 11;
   for (let i = 0; i < centers.length - dashLen; i += dashLen + gapLen) {
     const pos = [], idx = [];
     for (let j = 0; j < dashLen; j++) {
       const k = i + j;
-      const L = centers[k].clone().addScaledVector(rights[k], -0.4);
-      const R = centers[k].clone().addScaledVector(rights[k], 0.4);
+      const L = centers[k].clone().addScaledVector(rights[k], -0.55);
+      const R = centers[k].clone().addScaledVector(rights[k], 0.55);
       pos.push(L.x, L.y + yLift + 0.02, L.z, R.x, R.y + yLift + 0.02, R.z);
       if (j < dashLen - 1) { const a = j * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
     }
@@ -171,103 +186,119 @@ function addWhiteMarkings(centers, rights, width, yLift) {
   }
 }
 
-function buildRangeRibbon(tStart, tEnd, width, yLift, color, subRoad) {
-  const steps = Math.max(20, Math.round((tEnd - tStart) * segments));
-  const L = [], R = [], C = [], Ri = [];
+function buildRangeRibbon(tStart, tEnd, width, yLift, color, subRoad, zone = null) {
+  const steps = Math.max(24, Math.round((tEnd - tStart) * segments));
+  let L = [], R = [], C = [], Ri = [];
+  const flush = () => {
+    if (L.length > 1) { addStripRibbon(L, R, color, yLift); addWhiteMarkings(C, Ri, width, yLift + 0.09); }
+    L = []; R = []; C = []; Ri = [];
+  };
   for (let i = 0; i <= steps; i++) {
     const t = tStart + (tEnd - tStart) * (i / steps);
+    if (zone && isGapAt(t, zone)) { flush(); continue; }
     const f = getFrame(t, subRoad);
-    const center = f.point.clone();
-    if (f.zone && subRoad === 0) center.addScaledVector(f.right, f.zone.leftOffset);
-    if (f.zone && subRoad === 1) center.addScaledVector(f.right, f.zone.rightOffset);
+    const center = getBranchCenter(f, subRoad);
     C.push(center); Ri.push(f.right.clone());
     L.push(center.clone().addScaledVector(f.right, -width / 2));
     R.push(center.clone().addScaledVector(f.right, width / 2));
   }
-  addStripRibbon(L, R, color, yLift);
-  addWhiteMarkings(C, Ri, width, yLift + 0.08);
+  flush();
 }
 
-// Build non-overlapping main road segments outside split zones.
-const mainRanges = [
-  [0, SPLIT_ZONES[0].start],
-  [SPLIT_ZONES[0].end, SPLIT_ZONES[1].start],
-  [SPLIT_ZONES[1].end, 1]
-];
-mainRanges.forEach(([s, e]) => buildRangeRibbon(s, e, roadWidth, 0.04, 0x262a30, -1));
+// Main road outside flyover split zones.
+let cursor = 0;
+for (const z of SPLIT_ZONES) {
+  if (z.start > cursor) buildRangeRibbon(cursor, z.start, roadWidth, 0.04, 0x262a30, -1);
+  cursor = z.end;
+}
+if (cursor < 1) buildRangeRibbon(cursor, 1, roadWidth, 0.04, 0x262a30, -1);
 
-// Build distinct upper (0) and lower (1) sub-roads inside split zones.
-SPLIT_ZONES.forEach(z => {
-  buildRangeRibbon(z.start, z.end, subRoadWidth, 0.08, 0x3b3347, 0);
-  buildRangeRibbon(z.start, z.end, subRoadWidth, 0.05, 0x1f3542, 1);
-});
+// Equal-width split sub-roads with physical gaps inside every flyover.
+for (const z of SPLIT_ZONES) {
+  buildRangeRibbon(z.start, z.end, subRoadWidth, 0.08, 0x3b3347, 0, z);
+  buildRangeRibbon(z.start, z.end, subRoadWidth, 0.05, 0x1f3542, 1, z);
+}
 
-// Pillars under elevated flyover sub-road.
+// Pillars supporting both split sub-roads.
 const pillarMat = new THREE.MeshStandardMaterial({ color: 0x6f7b85, metalness: 0.25, roughness: 0.8 });
-for (let i = 0; i < segments; i += 14) {
-  const t = i / segments;
-  const f = getFrame(t, 0);
-  if (f.zone && f.point.y > 2.2) {
-    const c = f.point.clone().addScaledVector(f.right, f.zone.leftOffset);
-    for (const s of [-1, 1]) {
-      const p = c.clone().addScaledVector(f.right, s * (subRoadWidth / 2 - 2));
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.6, f.point.y, 1.6), pillarMat);
-      pillar.position.set(p.x, f.point.y / 2, p.z);
-      scene.add(pillar);
+for (const z of SPLIT_ZONES) {
+  for (let i = 0; i < 60; i++) {
+    const t = z.start + (z.end - z.start) * (i / 60);
+    if (isGapAt(t, z)) continue;
+    for (const sub of [0, 1]) {
+      const f = getFrame(t, sub);
+      if (f.point.y > 2.5) {
+        const c = getBranchCenter(f, sub);
+        for (const s of [-1, 1]) {
+          const p = c.clone().addScaledVector(f.right, s * (subRoadWidth / 2 - 2));
+          const pillar = new THREE.Mesh(new THREE.BoxGeometry(2.2, f.point.y, 2.2), pillarMat);
+          pillar.position.set(p.x, f.point.y / 2, p.z);
+          scene.add(pillar);
+        }
+      }
     }
   }
 }
 
-// Glowing ramps & speed boosters.
-const ramps = [], boosters = [];
-const rampMat = new THREE.MeshStandardMaterial({ color: 0xe638b8, emissive: 0x8d1577, emissiveIntensity: 0.85, roughness: 0.25, metalness: 0.4, side: THREE.DoubleSide });
-const boostMat = new THREE.MeshStandardMaterial({ color: 0x00f5ff, emissive: 0x0099cc, emissiveIntensity: 1.1, roughness: 0.2 });
+// Buildings & skyscrapers separating the sub-roads so nearby branches stay blocked from view.
+const bldgColors = [0x243447, 0x35495e, 0x455a64, 0x1e2c3a, 0x3b4d61, 0x546e7a];
+for (const z of SPLIT_ZONES) {
+  const steps = 16;
+  for (let i = 1; i < steps; i++) {
+    const t = z.start + (z.end - z.start) * (i / steps);
+    const f = getFrame(t, -1);
+    const span = Math.abs(z.rightOffset - z.leftOffset) - subRoadWidth - 18;
+    if (span > 24) {
+      const w = Math.min(82, span * 0.62);
+      const d = Math.min(72, span * 0.55);
+      const h = 85 + ((i * 37) % 135);
+      const mat = new THREE.MeshStandardMaterial({ color: bldgColors[i % bldgColors.length], roughness: 0.7, metalness: 0.2 });
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      tower.position.set(f.point.x, h / 2, f.point.z);
+      tower.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
+      scene.add(tower);
+    }
+  }
+}
 
-function addRamp(progress, subRoad, lateralOffset = 0, launchVy = 15, boostSpeed = 540) {
+// Ramps right before each flyover gap to launch cars across the gap, plus speed boosters.
+const ramps = [], boosters = [];
+const rampMat = new THREE.MeshStandardMaterial({ color: 0xe638b8, emissive: 0x8d1577, emissiveIntensity: 0.9, roughness: 0.25, metalness: 0.4, side: THREE.DoubleSide });
+const boostMat = new THREE.MeshStandardMaterial({ color: 0x00f5ff, emissive: 0x0099cc, emissiveIntensity: 1.15, roughness: 0.2 });
+
+function addRamp(progress, subRoad, lateralOffset = 0, launchVy = 26, boostSpeed = 610) {
   const f = getFrame(progress, subRoad);
-  const center = f.point.clone();
-  if (f.zone && subRoad === 0) center.addScaledVector(f.right, f.zone.leftOffset);
-  if (f.zone && subRoad === 1) center.addScaledVector(f.right, f.zone.rightOffset);
-  center.addScaledVector(f.right, lateralOffset);
-  const ramp = new THREE.Mesh(new THREE.BoxGeometry(11, 0.7, 16), rampMat);
-  ramp.position.copy(center).add(new THREE.Vector3(0, 1.4, 0));
+  const center = getBranchCenter(f, subRoad).addScaledVector(f.right, lateralOffset);
+  const ramp = new THREE.Mesh(new THREE.BoxGeometry(16, 1.1, 24), rampMat);
+  ramp.position.copy(center).add(new THREE.Vector3(0, 1.9, 0));
   ramp.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
-  ramp.rotateX(-0.22);
+  ramp.rotateX(-0.28);
   scene.add(ramp);
   ramps.push({ id: `ramp-${progress}-${subRoad}-${lateralOffset}`, pos: center.clone(), launchVy, boostSpeed });
 }
-function addBooster(progress, subRoad, lateralOffset = 0, targetSpeed = 585) {
+function addBooster(progress, subRoad, lateralOffset = 0, targetSpeed = 630) {
   const f = getFrame(progress, subRoad);
-  const center = f.point.clone();
-  if (f.zone && subRoad === 0) center.addScaledVector(f.right, f.zone.leftOffset);
-  if (f.zone && subRoad === 1) center.addScaledVector(f.right, f.zone.rightOffset);
-  center.addScaledVector(f.right, lateralOffset);
-  const pad = new THREE.Mesh(new THREE.BoxGeometry(10, 0.25, 12), boostMat);
-  pad.position.copy(center).add(new THREE.Vector3(0, 0.24, 0));
+  const center = getBranchCenter(f, subRoad).addScaledVector(f.right, lateralOffset);
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(14, 0.3, 16), boostMat);
+  pad.position.copy(center).add(new THREE.Vector3(0, 0.28, 0));
   pad.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
   scene.add(pad);
   boosters.push({ id: `boost-${progress}-${subRoad}-${lateralOffset}`, pos: center.clone(), targetSpeed });
 }
 
-[[0.08,-1,0,13,520],[0.18,0,0,16,550],[0.27,1,0,14,535],[0.46,-1,-10,14,540],[0.64,0,0,17,560],[0.86,-1,8,14,540]].forEach(a => addRamp(...a));
-[[0.04,-1,0,575],[0.13,-1,-10,585],[0.22,0,0,600],[0.31,1,0,590],[0.52,-1,10,585],[0.70,0,0,605],[0.92,-1,0,590]].forEach(a => addBooster(...a));
-
-// Trees & start gantry.
-const trunkMat = new THREE.MeshStandardMaterial({ color: 0x684323 });
-const leafMat = new THREE.MeshStandardMaterial({ color: 0x17652b });
-for (let i = 0; i < 340; i++) {
-  const x = (Math.random() - 0.5) * 1600, z = (Math.random() - 0.5) * 1400;
-  if (trackSamples.some((s, idx) => idx % 30 === 0 && Math.hypot(x - s.point.x, z - s.point.z) < 68)) continue;
-  const tree = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.6, 3.5, 7), trunkMat); trunk.position.y = 1.75;
-  const leaves = new THREE.Mesh(new THREE.ConeGeometry(3, 8, 8), leafMat); leaves.position.y = 6;
-  tree.add(trunk, leaves); tree.position.set(x, 0, z); scene.add(tree);
+for (const z of SPLIT_ZONES) {
+  addRamp(z.gapStart - 0.012, 0, 0, 28, 620);
+  addRamp(z.gapStart - 0.012, 1, 0, 24, 600);
+  addBooster(z.gapStart - 0.026, 0, 0, 640);
+  addBooster(z.gapStart - 0.026, 1, 0, 620);
 }
+[[0.04,-1,0,625],[0.28,-1,0,630],[0.52,-1,0,630],[0.75,-1,0,635]].forEach(a => addBooster(...a));
 
+// Start gantry & city skyline props.
 const gantry = new THREE.Group();
 const gMat = new THREE.MeshStandardMaterial({ color: 0x222a33, metalness: 0.5 });
-for (const x of [-31, 31]) { const post = new THREE.Mesh(new THREE.BoxGeometry(1.2, 13, 1.2), gMat); post.position.set(x, 6.5, 0); gantry.add(post); }
-const beam = new THREE.Mesh(new THREE.BoxGeometry(64, 1.4, 1.4), gMat); beam.position.y = 13; gantry.add(beam);
+for (const x of [-31, 31]) { const post = new THREE.Mesh(new THREE.BoxGeometry(1.2, 14, 1.2), gMat); post.position.set(x, 7, 0); gantry.add(post); }
+const beam = new THREE.Mesh(new THREE.BoxGeometry(64, 1.5, 1.5), gMat); beam.position.y = 14; gantry.add(beam);
 gantry.position.copy(getFrame(0, -1).point);
 scene.add(gantry);
 
@@ -292,14 +323,14 @@ const playerPosition = startFrame.point.clone();
 let playerHeading = Math.atan2(startFrame.tangent.x, startFrame.tangent.z);
 let playerVy = 0, playerProgress = 0, activeSubRoad = -1, speed = 0, boostTimer = 0, rampCooldown = 0, collisionCooldown = 0;
 let pitStopDone = false, pitStopActive = false, pitStopTimer = 0;
-const pitFrame = getFrame(0.06, -1);
-const pitBoxCenter = pitFrame.point.clone().addScaledVector(pitFrame.right, roadWidth / 2 + 12);
+const pitFrame = getFrame(0.03, -1);
+const pitBoxCenter = pitFrame.point.clone().addScaledVector(pitFrame.right, roadWidth / 2 + 16);
 
 const aiColors = [0x1478ff,0xffd21c,0xf1f1f1,0x18b66a,0xff7a18,0x9b59ff,0x00c7b7,0xff4fa3,0xb8c3cc];
 const aiNames = ['Blue Falcon','Yellow Arrow','Silver Storm','Green Viper','Orange Comet','Purple Flash','Teal Rocket','Pink Panther','Titanium'];
 const ai = aiColors.map((color, i) => ({
-  mesh: createCar(color), progress: -(i + 1) * 0.005, lane: (i % 3 - 1) * 10, subRoad: i % 2,
-  speed: 450, pitStopDone: false, pitTimer: 0, name: aiNames[i]
+  mesh: createCar(color), progress: -(i + 1) * 0.004, lane: (i % 3 - 1) * 12, subRoad: i % 2,
+  speed: 465, pitStopDone: false, pitTimer: 0, name: aiNames[i]
 }));
 ai.forEach(a => scene.add(a.mesh));
 
@@ -390,24 +421,26 @@ function getRoadSurfaceAt(pos, preferredSubRoad) {
     const candidates = s.zone ? [0, 1] : [-1];
     for (const sub of candidates) {
       const f = getFrame(s.progress, sub);
-      const center = f.point.clone();
-      if (f.zone && sub === 0) center.addScaledVector(f.right, f.zone.leftOffset);
-      if (f.zone && sub === 1) center.addScaledVector(f.right, f.zone.rightOffset);
+      const center = getBranchCenter(f, sub);
       const dist = Math.hypot(pos.x - center.x, pos.z - center.z);
-      const halfW = f.zone ? subRoadWidth / 2 + 1 : roadWidth / 2 + 2;
-      const score = dist + (sub === preferredSubRoad ? -4 : 0);
-      if (!best || score < best.score) best = { score, dist, halfW, progress: s.progress, subRoad: sub, center, tangent: f.tangent, right: f.right, zone: f.zone, y: center.y };
+      const inGap = isGapAt(s.progress, f.zone);
+      const halfW = (f.zone ? subRoadWidth : roadWidth) / 2 + 2;
+      const score = dist + (sub === preferredSubRoad ? -6 : 0);
+      if (!best || score < best.score) best = { score, dist, halfW, inGap, progress: s.progress, subRoad: sub, center, tangent: f.tangent, right: f.right, zone: f.zone, y: center.y };
     }
   }
   return best;
 }
 
 function respawnAtNearestRoadAtZero(surface) {
-  playerProgress = Math.round(playerProgress - surface.progress) + surface.progress;
+  const safeT = surface.inGap && surface.zone ? Math.max(0, surface.zone.gapStart - 0.03) : surface.progress;
+  const f = getFrame(safeT, surface.subRoad);
+  const c = getBranchCenter(f, surface.subRoad);
+  playerProgress = Math.round(playerProgress - safeT) + safeT;
   activeSubRoad = surface.subRoad;
-  playerPosition.copy(surface.center);
-  player.position.set(surface.center.x, surface.y, surface.center.z);
-  playerHeading = Math.atan2(surface.tangent.x, surface.tangent.z);
+  playerPosition.copy(c);
+  player.position.set(c.x, c.y, c.z);
+  playerHeading = Math.atan2(f.tangent.x, f.tangent.z);
   player.rotation.set(0, playerHeading, 0);
   playerVy = 0; speed = 0; boostTimer = 0;
 }
@@ -424,9 +457,9 @@ function updatePlayer(dt) {
   if (boostTimer > 0) boostTimer -= dt;
 
   const acc = keys.w || keys.arrowup, brk = keys.s || keys.arrowdown, hb = keys[' '];
-  const maxSpeed = boostTimer > 0 ? 605 : 470;
-  if (acc) speed += 265 * dt; else speed -= 10 * dt;
-  if (brk) speed -= 310 * dt;
+  const maxSpeed = boostTimer > 0 ? 645 : 470;
+  if (acc) speed += 280 * dt; else speed -= 10 * dt;
+  if (brk) speed -= 320 * dt;
   if (hb) speed -= 190 * dt;
   speed = THREE.MathUtils.clamp(speed, 0, maxSpeed);
 
@@ -452,54 +485,53 @@ function updatePlayer(dt) {
 
   if (rampCooldown <= 0) {
     for (const r of ramps) {
-      if (Math.hypot(playerPosition.x - r.pos.x, playerPosition.z - r.pos.z) < 9.5 && Math.abs(player.position.y - r.pos.y) < 5) {
-        playerVy = Math.max(playerVy, r.launchVy); speed = Math.max(speed, r.boostSpeed); boostTimer = 2.0; rampCooldown = 1.0;
+      if (Math.hypot(playerPosition.x - r.pos.x, playerPosition.z - r.pos.z) < 14 && Math.abs(player.position.y - r.pos.y) < 8) {
+        playerVy = Math.max(playerVy, r.launchVy); speed = Math.max(speed, r.boostSpeed); boostTimer = 2.4; rampCooldown = 1.1;
         socket?.emit('boost-triggered', { boosterId: r.id }); break;
       }
     }
     for (const b of boosters) {
-      if (Math.hypot(playerPosition.x - b.pos.x, playerPosition.z - b.pos.z) < 8.5 && Math.abs(player.position.y - b.pos.y) < 4) {
-        speed = Math.max(speed, b.targetSpeed); boostTimer = 2.5; rampCooldown = 0.8;
+      if (Math.hypot(playerPosition.x - b.pos.x, playerPosition.z - b.pos.z) < 12 && Math.abs(player.position.y - b.pos.y) < 6) {
+        speed = Math.max(speed, b.targetSpeed); boostTimer = 2.8; rampCooldown = 0.8;
         socket?.emit('boost-triggered', { boosterId: b.id }); break;
       }
     }
   }
 
-  const gravity = 38;
-  const supported = surface.dist <= surface.halfW && player.position.y <= surface.y + 1.35 && playerVy <= 2.5;
+  const gravity = 32;
+  const supported = !surface.inGap && surface.dist <= surface.halfW && player.position.y <= surface.y + 2.2 && playerVy <= 2.5;
   if (supported) { player.position.y = surface.y; playerVy = 0; }
   else {
     playerVy -= gravity * dt; player.position.y += playerVy * dt;
-    if ((player.position.y <= Math.min(0.15, surface.y - 4.5) && surface.dist > surface.halfW * 0.85) || player.position.y < -1.5) {
+    if (player.position.y <= (surface.inGap ? 0.2 : Math.min(0.15, surface.y - 5)) && playerVy < 0) {
       respawnAtNearestRoadAtZero(surface); return;
     }
   }
 
   player.position.x = playerPosition.x; player.position.z = playerPosition.z;
-  player.rotation.set(playerVy > 1 ? -0.14 : 0, playerHeading, -turn * 0.045 * (speed / 100));
+  player.rotation.set(playerVy > 2 ? -0.18 : (playerVy < -6 ? 0.14 : 0), playerHeading, -turn * 0.045 * (speed / 100));
 
   playerProgress += distance / trackLength;
-  if (!pitStopDone && playerProgress >= 2) {
-    pitStopDone = true; pitStopActive = true; pitStopTimer = 4.5; speed = 0;
+  if (!pitStopDone && playerProgress >= 1.5) {
+    pitStopDone = true; pitStopActive = true; pitStopTimer = 4.0; speed = 0;
     const notice = document.getElementById('pitNotice');
-    notice.style.display = 'block'; notice.textContent = 'PIT STOP — TYRE CHANGE 4.5s';
+    notice.style.display = 'block'; notice.textContent = 'PIT STOP — TYRE CHANGE 4.0s';
     playerPosition.copy(pitBoxCenter); player.position.set(pitBoxCenter.x, pitFrame.point.y + 0.35, pitBoxCenter.z);
   }
 }
 
 function placeAICar(car, progress, lane, subRoad) {
   const f = getFrame(progress, subRoad);
-  const c = f.point.clone();
-  if (f.zone && subRoad === 0) c.addScaledVector(f.right, f.zone.leftOffset);
-  if (f.zone && subRoad === 1) c.addScaledVector(f.right, f.zone.rightOffset);
-  const p = c.addScaledVector(f.right, f.zone ? lane * 0.5 : lane);
-  car.position.set(p.x, c.y, p.z);
+  const c = getBranchCenter(f, subRoad);
+  const p = c.addScaledVector(f.right, lane * 0.65);
+  const archBoost = isGapAt(progress, f.zone) ? 14 : 0;
+  car.position.set(p.x, c.y + archBoost, p.z);
   car.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
 }
 function updateAI(dt) {
   for (const a of ai) {
-    if (!a.pitStopDone && a.progress >= 2) { a.pitStopDone = true; a.pitTimer = 4.5; }
-    if (a.pitTimer > 0) { a.pitTimer = Math.max(0, a.pitTimer - dt); a.progress = 2; }
+    if (!a.pitStopDone && a.progress >= 1.5) { a.pitStopDone = true; a.pitTimer = 4.0; }
+    if (a.pitTimer > 0) { a.pitTimer = Math.max(0, a.pitTimer - dt); a.progress = 1.5; }
     else { a.progress = Math.min(totalLaps, a.progress + (a.speed / 3.6) * dt / trackLength); }
     placeAICar(a.mesh, a.progress, a.lane, a.subRoad);
   }
@@ -516,17 +548,37 @@ function getStandings() {
 const mapCanvas = document.getElementById('map'), mapCtx = mapCanvas.getContext('2d');
 function drawMap() {
   const ctx = mapCtx, w = mapCanvas.width, h = mapCanvas.height;
-  ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#17351e'; ctx.fillRect(0, 0, w, h);
+  ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#142d1a'; ctx.fillRect(0, 0, w, h);
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  for (const s of trackSamples) { minX = Math.min(minX, s.point.x); maxX = Math.max(maxX, s.point.x); minZ = Math.min(minZ, s.point.z); maxZ = Math.max(maxZ, s.point.z); }
-  const scale = Math.min((w - 50) / (maxX - minX), (h - 50) / (maxZ - minZ));
+  for (const s of trackSamples) {
+    const pts = s.zone ? [getBranchCenter(getFrame(s.progress, 0), 0), getBranchCenter(getFrame(s.progress, 1), 1)] : [s.point];
+    for (const p of pts) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z); }
+  }
+  const scale = Math.min((w - 36) / (maxX - minX), (h - 36) / (maxZ - minZ));
   const ox = (w - (maxX - minX) * scale) / 2, oy = (h - (maxZ - minZ) * scale) / 2;
   const mp = p => ({ x: ox + (p.x - minX) * scale, y: oy + (p.z - minZ) * scale });
-  ctx.beginPath();
-  trackSamples.forEach((s, i) => { const q = mp(s.point); if (i === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y); });
-  ctx.closePath(); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = roadWidth * scale + 3; ctx.stroke();
-  ctx.strokeStyle = '#2d333a'; ctx.lineWidth = roadWidth * scale; ctx.stroke();
-  const dot = (pos, color) => { const q = mp(pos); ctx.beginPath(); ctx.arc(q.x, q.y, 8, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke(); };
+
+  const drawRibbon2D = (pts, color, width) => {
+    ctx.beginPath();
+    pts.forEach((p, i) => { const q = mp(p); if (i === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y); });
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.stroke();
+  };
+
+  // Main spine
+  drawRibbon2D(trackSamples.filter(s => !s.zone).map(s => s.point), '#46525c', 8);
+  // Split branches + gap markers on minimap
+  for (const z of SPLIT_ZONES) {
+    for (const sub of [0, 1]) {
+      const segs = trackSamples.filter(s => s.progress >= z.start && s.progress <= z.end && !isGapAt(s.progress, z));
+      const pts = segs.map(s => getBranchCenter(getFrame(s.progress, sub), sub));
+      drawRibbon2D(pts, sub === 0 ? '#a855f7' : '#38bdf8', 6);
+    }
+    const gStart = mp(getFrame(z.gapStart, -1).point), gEnd = mp(getFrame(z.gapEnd, -1).point);
+    ctx.strokeStyle = '#ff3b30'; ctx.setLineDash([4, 4]); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(gStart.x, gStart.y); ctx.lineTo(gEnd.x, gEnd.y); ctx.stroke(); ctx.setLineDash([]);
+  }
+
+  const dot = (pos, color) => { const q = mp(pos); ctx.beginPath(); ctx.arc(q.x, q.y, 7, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke(); };
   ai.forEach((a, i) => dot(a.mesh.position, aiColors[i] ? '#' + aiColors[i].toString(16).padStart(6, '0') : '#38f'));
   remotePlayers.forEach(r => dot(r.mesh.position, '#c77dff'));
   dot(player.position, '#ff3030');
@@ -555,9 +607,9 @@ function finishRace() {
 const cameraTarget = new THREE.Vector3();
 function updateCamera(dt) {
   const bx = -Math.sin(playerHeading), bz = -Math.cos(playerHeading);
-  const desired = new THREE.Vector3(player.position.x + bx * 18, player.position.y + 8.8, player.position.z + bz * 18);
+  const desired = new THREE.Vector3(player.position.x + bx * 20, player.position.y + 9.5, player.position.z + bz * 20);
   camera.position.lerp(desired, 1 - Math.exp(-5 * dt));
-  cameraTarget.set(player.position.x + Math.sin(playerHeading) * 12, player.position.y + 1.4, player.position.z + Math.cos(playerHeading) * 12);
+  cameraTarget.set(player.position.x + Math.sin(playerHeading) * 14, player.position.y + 1.5, player.position.z + Math.cos(playerHeading) * 14);
   camera.lookAt(cameraTarget);
 }
 
