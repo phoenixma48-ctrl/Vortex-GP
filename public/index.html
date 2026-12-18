@@ -388,7 +388,7 @@ function createCar(color) {
 const player = createCar(0xe51d32); scene.add(player);
 const startFrame = getFrame(0, -1), playerPosition = startFrame.point.clone();
 let playerHeading = Math.atan2(startFrame.tangent.x, startFrame.tangent.z);
-let playerVy = 0, playerProgress = 0, lapCheckpoint = false, lastLapAnnounced = 0, activeSubRoad = -1, speed = 0, rampCooldown = 0, collisionCooldown = 0;
+let playerVy = 0, playerProgress = 0, lapCheckpoint = false, lastLapAnnounced = 0, lastTrackProgress = 0, activeSubRoad = -1, speed = 0, rampCooldown = 0, collisionCooldown = 0;
 
 const BASE_MAX_SPEED = 470, MAX_NITRO = 1000;
 let nitro = 0, nitroTimer = 0, nitroMult = 1;
@@ -485,6 +485,7 @@ function respawnAtNearestRoadAtZero(surface) {
   const safeT = surface.inGap && surface.zone ? Math.min(surface.zone.end, surface.zone.gapEnd + 0.015) : surface.progress;
   const f = getFrame(safeT, sub), c = getBranchCenter(f, sub);
   playerProgress = Math.round(playerProgress - safeT) + safeT;
+  lastTrackProgress = safeT;
   activeSubRoad = sub; playerPosition.copy(c); player.position.set(c.x, c.y, c.z);
   playerHeading = Math.atan2(f.tangent.x, f.tangent.z); player.rotation.set(0, playerHeading, 0);
   playerVy = 0; speed = 260; nitroTimer = 0; spinRemaining = 0; rampBonusGranted = false; airborne = false; launchHoldTimer = 0;
@@ -542,7 +543,7 @@ function updatePlayer(dt) {
 
   if (rampCooldown <= 0) {
     for (const r of ramps) {
-      if (Math.hypot(playerPosition.x - r.pos.x, playerPosition.z - r.pos.z) < 46 && Math.abs(player.position.y - r.pos.y) < 40) {
+      if (Math.hypot(playerPosition.x - r.pos.x, playerPosition.z - r.pos.z) < 20 && Math.abs(player.position.y - r.pos.y) < 24 && speed > 90) {
         playerVy = Math.max(playerVy, r.launchVy);
         speed = Math.max(speed, r.boostSpeed);
         rampCooldown = 1.3;
@@ -570,17 +571,19 @@ function updatePlayer(dt) {
     airborne = true;
     playerVy = -12;
     player.position.y += playerVy * dt;
-  } else if (onFlyoverDeck || onRoad || (surface.zone && !surface.inGap && playerVy <= 0)) {
+  } else if ((onFlyoverDeck || onRoad || (surface.zone && !surface.inGap)) && playerVy <= 0 && player.position.y <= surface.y + 2.5) {
     airborne = false;
     playerVy = 0;
     player.position.y = surface.y;
     if (onRoad) rampBonusGranted = false;
   } else {
-    airborne = false;
-    playerVy = 0;
-    player.position.y = 0;
-    speed = Math.max(35, speed - 145 * dt);
-    if (speed > 80) spawnYellowSparks(player.position);
+    airborne = true;
+    playerVy -= 22 * dt;
+    player.position.y += playerVy * dt;
+    if (player.position.y < surface.y - 90) {
+      respawnAtNearestRoadAtZero(surface);
+      return;
+    }
   }
 
   let spinYaw = 0;
@@ -589,8 +592,15 @@ function updatePlayer(dt) {
   player.position.x = playerPosition.x; player.position.z = playerPosition.z;
   player.rotation.x = THREE.MathUtils.lerp(player.rotation.x, targetPitch, 1 - Math.exp(-12 * dt));
   player.rotation.y = playerHeading + spinYaw;
-  player.rotation.z = THREE.MathUtils.lerp(player.rotation.z, -turn * 0.03 * (speed / 150), 1 - Math.exp(-12 * dt));
-  updateLapProgress(distance / trackLength);
+  player.rotation.z = THREE.MathUtils.lerp(player.rotation.z, -turn * 0.012 * (speed / 150), 1 - Math.exp(-12 * dt));
+  // Progress is measured against the circuit beneath the car, not raw distance driven.
+  // This prevents missed/false laps when taking branches, ramps, or going off-track.
+  let trackDelta = surface.progress - lastTrackProgress;
+  if (trackDelta < -0.5) trackDelta += 1;
+  else if (trackDelta > 0.5) trackDelta -= 1;
+  // Ignore sudden projection jumps between nearby parallel roads/branches.
+  if (trackDelta > 0 && trackDelta < 0.025) updateLapProgress(trackDelta);
+  lastTrackProgress = surface.progress;
 }
 
 function placeAICar(car, progress, lane, subRoad) { const f = getFrame(progress, subRoad), c = getBranchCenter(f, subRoad), p = c.addScaledVector(f.right, lane * 0.65); car.position.set(p.x, c.y + (isGapAt(progress, f.zone) ? 18 : 0), p.z); car.rotation.y = Math.atan2(f.tangent.x, f.tangent.z); }
@@ -628,7 +638,7 @@ document.getElementById('startButton').addEventListener('click', () => { if (fin
 function finishRace() { if (finished) return; finished = true; raceStarted = false; const order = getStandings(), rank = order.findIndex(r => r.name === 'YOU') + 1; document.getElementById('centerMessage').style.display = 'flex'; document.querySelector('#centerMessage h1').textContent = order[0].name + ' WINS!'; document.querySelector('#centerMessage p').innerHTML = `Position: ${rank} / ${order.length} • Completion: 100% • Time: ${raceTime.toFixed(1)}s<div id="leaderboard">${order.map((r, i) => `${i + 1}. ${r.name}${i === 0 ? ' 🏆' : ''}`).join('<br>')}</div>`; document.getElementById('startButton').textContent = 'PLAY AGAIN'; }
 
 const cameraTarget = new THREE.Vector3();
-function updateCamera(dt) { const bx = -Math.sin(playerHeading), bz = -Math.cos(playerHeading); camera.position.lerp(new THREE.Vector3(player.position.x + bx * 20, player.position.y + 9.5, player.position.z + bz * 20), 1 - Math.exp(-5 * dt)); cameraTarget.set(player.position.x + Math.sin(playerHeading) * 14, player.position.y + 1.5, player.position.z + Math.cos(playerHeading) * 14); camera.lookAt(cameraTarget); }
+function updateCamera(dt) { const bx = -Math.sin(playerHeading), bz = -Math.cos(playerHeading); const airborneView = airborne ? 4 : 0; const desired = new THREE.Vector3(player.position.x + bx * (airborne ? 24 : 20), player.position.y + 10.5 + airborneView, player.position.z + bz * (airborne ? 24 : 20)); camera.position.lerp(desired, 1 - Math.exp(-3.8 * dt)); cameraTarget.set(player.position.x + Math.sin(playerHeading) * 16, player.position.y + 1.5, player.position.z + Math.cos(playerHeading) * 16); camera.lookAt(cameraTarget); }
 function sendMyNetworkState(dt) { if (!socket || !multiplayerReady || !multiplayerRoom) return; networkSendClock += dt; if (networkSendClock < 0.05) return; networkSendClock = 0; socket.emit('player-state', { x: playerPosition.x, y: player.position.y, z: playerPosition.z, vy: playerVy, heading: playerHeading + ((Math.PI * 2) - spinRemaining) % (Math.PI * 2), speed, progress: playerProgress, subRoad: activeSubRoad, name: 'RACER' }); }
 function updateRemotePlayers(dt) { for (const other of remotePlayers.values()) { const t = other.target; if (!t) continue; other.mesh.position.lerp(new THREE.Vector3(t.x, t.y, t.z), 1 - Math.exp(-14 * dt)); let diff = ((t.heading - other.mesh.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI; other.mesh.rotation.y += diff * (1 - Math.exp(-14 * dt)); } }
 function updateHUD() {
