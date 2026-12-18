@@ -10,10 +10,11 @@
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#87c9ed;font-family:Arial;color:white}canvas{display:block}
 #hud{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
 .panel{background:#07111ddd;padding:11px 15px;border:1px solid #ffffff35;border-radius:10px}.small{font-size:11px;color:#b9c9d5}.big{font-size:23px;font-weight:bold;margin-top:5px}#speed{color:#00e5ff}
+#nitroWrap{margin-top:6px;width:170px;height:12px;background:#10202d;border:1px solid #00e5ff88;border-radius:6px;overflow:hidden}
+#nitroFill{width:0%;height:100%;background:linear-gradient(90deg,#00e5ff,#ff3b9a)}
 #mapBox{position:absolute;right:14px;top:105px;background:#07111ddd;padding:8px;border-radius:10px;border:1px solid #ffffff55}#mapTitle{font-size:11px;text-align:center;margin-bottom:5px}#map{width:210px;height:165px;display:block}#legend{font-size:10px;text-align:center;margin-top:5px}
 #centerMessage{position:absolute;inset:0;background:#0009;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:20px}#centerMessage h1{font-size:clamp(30px,6vw,60px)}#centerMessage p{line-height:1.8}
 button{background:#00c9ee;color:#00131a;border:0;border-radius:8px;padding:15px 35px;font-size:17px;font-weight:bold;cursor:pointer}
-#ssBtn{position:absolute;right:14px;bottom:64px;padding:12px 22px;background:#ff3b9a;color:white;z-index:6;box-shadow:0 6px 20px #0007}
 #countdown{display:none;position:absolute;top:40%;left:50%;transform:translate(-50%,-50%);font-size:100px;font-weight:bold;text-shadow:0 0 25px #00dfff}
 #help{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);background:#07111ddd;padding:11px;border-radius:8px;font-size:12px;white-space:nowrap}#leaderboard{line-height:2;text-align:left;margin:12px auto;font-size:18px}
 #multiPanel{background:#07111deF;border:1px solid #00d9ff;border-radius:14px;padding:16px;width:min(560px,94vw);margin-bottom:18px;box-shadow:0 8px 30px #0006}#multiPanel h2{margin:0 0 8px;font-size:20px;color:#00e5ff}#multiPanel p{margin:5px 0 12px;font-size:13px;color:#d5e3ed}
@@ -27,10 +28,10 @@ button{background:#00c9ee;color:#00131a;border:0;border-radius:8px;padding:15px 
  <div class="panel"><div class="small">POSITION</div><div class="big" id="position">1 / 10</div></div>
  <div class="panel"><div class="small">LAP</div><div class="big" id="lap">1 / 3</div></div>
  <div class="panel"><div class="small">SPEED</div><div class="big" id="speed">0 KM/H</div></div>
+ <div class="panel"><div class="small">NITRO</div><div class="big" id="nitroText">0 / 1000</div><div id="nitroWrap"><div id="nitroFill"></div></div></div>
  <div class="panel"><div class="small">TIME</div><div class="big" id="timer">00:00</div></div>
 </div>
 <div id="mapBox"><div id="mapTitle">GRAND PRIX • TUNNELS & RAMPS</div><canvas id="map" width="420" height="330"></canvas><div id="legend">🔴 YOU &nbsp; 🟣 FRIENDS &nbsp; 🔵 🟡 AI</div></div>
-<button id="ssBtn" type="button">SS (360°)</button>
 <div id="countdown">3</div>
 <div id="centerMessage">
  <div id="multiPanel">
@@ -40,10 +41,10 @@ button{background:#00c9ee;color:#00131a;border:0;border-radius:8px;padding:15px 
   <div id="roomCode"></div><div id="inviteLink"></div><div class="multiRow"><button id="copyInviteButton" type="button">COPY INVITE LINK</button></div><div id="multiStatus">Connecting to multiplayer server…</div>
  </div>
  <h1>RACING CHAMPIONSHIP</h1>
- <p>3-LAP MEGA CIRCUIT • 2 FLYOVERS • 2 LIT TUNNELS • BIG RAMPS • CLICK SS FOR 360°</p>
+ <p>3-LAP MEGA CIRCUIT • TYPE SS: 360° • SINGLE S: RECHARGE • SPACE: NITRO (1x +30% 8s / 2x FULL +70% 4s)</p>
  <button id="startButton">START RACE</button>
 </div>
-<div id="help">W: ACCEL | S: BRAKE | A/D: STEER | SPACE: HANDBRAKE | CLICK SS (OR TYPE SS): 360° SPIN</div>
+<div id="help">W: ACCEL | SINGLE S: CHARGE NITRO | A/D: STEER | SS: 360° | SPACE: 1x NITRO | 2x SPACE (FULL): OVERDRIVE</div>
 
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
@@ -79,12 +80,8 @@ const trackPoints = [
 
 const curve = new THREE.CatmullRomCurve3(trackPoints, true, 'catmullrom', 0.16);
 const trackLength = curve.getLength();
-const roadWidth = 60;
-const subRoadWidth = 60;
-const segments = 3200;
-const totalLaps = 3;
+const roadWidth = 60, subRoadWidth = 60, segments = 3200, totalLaps = 3;
 
-// 2 distinct flyovers (with gaps) + 2 underground tunnels.
 const ZONES = [
   { type: 'flyover', style: 'steel', start: 0.11, end: 0.23, gapStart: 0.162, gapEnd: 0.182, leftOffset: -165, rightOffset: 165, liftA: 34, liftB: 12, colorA: 0x4b2c5e, colorB: 0x1c3d52 },
   { type: 'tunnel',  style: 'neon',  start: 0.34, end: 0.46, leftOffset: -155, rightOffset: 155, depth: -11, lightColor: 0x00f5ff, colorA: 0x1b222c, colorB: 0x241e30 },
@@ -92,20 +89,10 @@ const ZONES = [
   { type: 'tunnel',  style: 'amber', start: 0.80, end: 0.92, leftOffset: -160, rightOffset: 160, depth: -13, lightColor: 0xffb703, colorA: 0x262421, colorB: 0x1d2b33 }
 ];
 
-function getZone(t) {
-  const w = ((t % 1) + 1) % 1;
-  return ZONES.find(z => w >= z.start && w <= z.end) || null;
-}
-function isGapAt(t, zone) {
-  if (!zone || zone.type !== 'flyover') return false;
-  const w = ((t % 1) + 1) % 1;
-  return w >= zone.gapStart && w <= zone.gapEnd;
-}
-function getBranchBlend(t, zone) {
-  if (!zone) return 0;
-  const u = (t - zone.start) / (zone.end - zone.start);
-  return THREE.MathUtils.smoothstep(Math.min(u / 0.16, (1 - u) / 0.16, 1), 0, 1);
-}
+const getZone = t => ZONES.find(z => { const w = ((t % 1) + 1) % 1; return w >= z.start && w <= z.end; }) || null;
+const isGapAt = (t, z) => { if (!z || z.type !== 'flyover') return false; const w = ((t % 1) + 1) % 1; return w >= z.gapStart && w <= z.gapEnd; };
+const getBranchBlend = (t, z) => !z ? 0 : THREE.MathUtils.smoothstep(Math.min(((t - z.start) / (z.end - z.start)) / 0.16, (1 - (t - z.start) / (z.end - z.start)) / 0.16, 1), 0, 1);
+
 function getFrame(progress, subRoad = -1) {
   const t = ((progress % 1) + 1) % 1;
   const point = curve.getPointAt(t);
@@ -114,74 +101,39 @@ function getFrame(progress, subRoad = -1) {
   const zone = getZone(t);
   let y = 0;
   if (zone) {
-    const u = (t - zone.start) / (zone.end - zone.start);
-    const arch = Math.pow(Math.sin(Math.PI * u), 1.1);
-    if (zone.type === 'flyover') {
-      y = arch * (subRoad === 0 ? zone.liftA : subRoad === 1 ? zone.liftB : (zone.liftA + zone.liftB) * 0.5);
-    } else {
-      y = -arch * Math.abs(zone.depth);
-    }
+    const arch = Math.pow(Math.sin(Math.PI * ((t - zone.start) / (zone.end - zone.start))), 1.1);
+    y = zone.type === 'flyover' ? arch * (subRoad === 0 ? zone.liftA : subRoad === 1 ? zone.liftB : (zone.liftA + zone.liftB) * 0.5) : -arch * Math.abs(zone.depth);
   }
   point.y = y;
   return { point, tangent, right, zone, t };
 }
 function getBranchCenter(f, subRoad) {
   const c = f.point.clone();
-  if (f.zone && (subRoad === 0 || subRoad === 1)) {
-    const blend = getBranchBlend(f.t, f.zone);
-    c.addScaledVector(f.right, (subRoad === 0 ? f.zone.leftOffset : f.zone.rightOffset) * blend);
-  }
+  if (f.zone && (subRoad === 0 || subRoad === 1)) c.addScaledVector(f.right, (subRoad === 0 ? f.zone.leftOffset : f.zone.rightOffset) * getBranchBlend(f.t, f.zone));
   return c;
 }
 
 const trackSamples = [];
-for (let i = 0; i < 3000; i++) {
-  const t = i / 3000;
-  const f = getFrame(t, -1);
-  trackSamples.push({ progress: t, point: f.point.clone(), right: f.right.clone(), tangent: f.tangent.clone(), zone: f.zone });
-}
+for (let i = 0; i < 3000; i++) { const t = i / 3000, f = getFrame(t, -1); trackSamples.push({ progress: t, point: f.point.clone(), right: f.right.clone(), tangent: f.tangent.clone(), zone: f.zone }); }
 
 const borderMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
-function addStripRibbon(pointsLeft, pointsRight, color, yLift) {
+function addStripRibbon(L, R, color, yLift) {
   const pos = [], idx = [];
-  for (let i = 0; i < pointsLeft.length; i++) {
-    const L = pointsLeft[i], R = pointsRight[i];
-    pos.push(L.x, L.y + yLift, L.z, R.x, R.y + yLift, R.z);
-    if (i < pointsLeft.length - 1) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.85, side: THREE.DoubleSide }));
-  m.receiveShadow = true;
-  scene.add(m);
+  for (let i = 0; i < L.length; i++) { pos.push(L[i].x, L[i].y + yLift, L[i].z, R[i].x, R[i].y + yLift, R[i].z); if (i < L.length - 1) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.85, side: THREE.DoubleSide })); m.receiveShadow = true; scene.add(m);
 }
 function addWhiteMarkings(centers, rights, width, yLift) {
-  const lineHalf = 0.65;
+  const lh = 0.65;
   for (const side of [-1, 1]) {
     const pos = [], idx = [];
-    for (let i = 0; i < centers.length; i++) {
-      const c = centers[i].clone().addScaledVector(rights[i], side * (width / 2 - lineHalf));
-      pos.push(c.x - rights[i].x * lineHalf, c.y + yLift, c.z - rights[i].z * lineHalf, c.x + rights[i].x * lineHalf, c.y + yLift, c.z + rights[i].z * lineHalf);
-      if (i < centers.length - 1) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setIndex(idx);
-    scene.add(new THREE.Mesh(g, borderMat));
+    for (let i = 0; i < centers.length; i++) { const c = centers[i].clone().addScaledVector(rights[i], side * (width / 2 - lh)); pos.push(c.x - rights[i].x * lh, c.y + yLift, c.z - rights[i].z * lh, c.x + rights[i].x * lh, c.y + yLift, c.z + rights[i].z * lh); if (i < centers.length - 1) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); scene.add(new THREE.Mesh(g, borderMat));
   }
   for (let i = 0; i < centers.length - 8; i += 19) {
     const pos = [], idx = [];
-    for (let j = 0; j < 8; j++) {
-      const k = i + j, c = centers[k], r = rights[k];
-      pos.push(c.x - r.x * 0.55, c.y + yLift + 0.02, c.z - r.z * 0.55, c.x + r.x * 0.55, c.y + yLift + 0.02, c.z + r.z * 0.55);
-      if (j < 7) { const a = j * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setIndex(idx);
-    scene.add(new THREE.Mesh(g, borderMat));
+    for (let j = 0; j < 8; j++) { const k = i + j, c = centers[k], r = rights[k]; pos.push(c.x - r.x * 0.55, c.y + yLift + 0.02, c.z - r.z * 0.55, c.x + r.x * 0.55, c.y + yLift + 0.02, c.z + r.z * 0.55); if (j < 7) { const a = j * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); scene.add(new THREE.Mesh(g, borderMat));
   }
 }
 function buildRangeRibbon(tStart, tEnd, width, yLift, color, subRoad, zone = null) {
@@ -193,21 +145,15 @@ function buildRangeRibbon(tStart, tEnd, width, yLift, color, subRoad, zone = nul
     if (isGapAt(t, zone)) { flush(); continue; }
     const f = getFrame(t, subRoad), center = getBranchCenter(f, subRoad);
     C.push(center); Ri.push(f.right.clone());
-    L.push(center.clone().addScaledVector(f.right, -width / 2));
-    R.push(center.clone().addScaledVector(f.right, width / 2));
+    L.push(center.clone().addScaledVector(f.right, -width / 2)); R.push(center.clone().addScaledVector(f.right, width / 2));
   }
   flush();
 }
 
-// Main road ribbons outside zones.
 let cursor = 0;
-for (const z of ZONES) {
-  if (z.start > cursor) buildRangeRibbon(cursor, z.start, roadWidth, 0.04, 0x262a30, -1);
-  cursor = z.end;
-}
+for (const z of ZONES) { if (z.start > cursor) buildRangeRibbon(cursor, z.start, roadWidth, 0.04, 0x262a30, -1); cursor = z.end; }
 if (cursor < 1) buildRangeRibbon(cursor, 1, roadWidth, 0.04, 0x262a30, -1);
 
-// Build 2 distinct flyovers and 2 lit underground tunnels (no connecting roads).
 const pillarMat = new THREE.MeshStandardMaterial({ color: 0x6f7b85, metalness: 0.3, roughness: 0.7 });
 const archMat = new THREE.MeshStandardMaterial({ color: 0xc94a38, metalness: 0.4, roughness: 0.4 });
 const tunnelShellMat = new THREE.MeshStandardMaterial({ color: 0x161b22, roughness: 0.9, side: THREE.DoubleSide });
@@ -215,7 +161,6 @@ const tunnelShellMat = new THREE.MeshStandardMaterial({ color: 0x161b22, roughne
 for (const z of ZONES) {
   buildRangeRibbon(z.start, z.end, subRoadWidth, 0.08, z.colorA, 0, z);
   buildRangeRibbon(z.start, z.end, subRoadWidth, 0.05, z.colorB, 1, z);
-
   if (z.type === 'flyover') {
     for (let i = 0; i < 48; i++) {
       const t = z.start + (z.end - z.start) * (i / 48);
@@ -227,8 +172,7 @@ for (const z of ZONES) {
           for (const s of [-1, 1]) {
             const p = c.clone().addScaledVector(f.right, s * (subRoadWidth / 2 - 2));
             const mesh = new THREE.Mesh(new THREE.BoxGeometry(z.style === 'arch' ? 3.2 : 2.2, f.point.y, 2.2), z.style === 'arch' ? archMat : pillarMat);
-            mesh.position.set(p.x, f.point.y / 2, p.z);
-            scene.add(mesh);
+            mesh.position.set(p.x, f.point.y / 2, p.z); scene.add(mesh);
           }
         }
       }
@@ -240,109 +184,62 @@ for (const z of ZONES) {
       for (const sub of [0, 1]) {
         const f = getFrame(t, sub), c = getBranchCenter(f, sub);
         const ceiling = new THREE.Mesh(new THREE.BoxGeometry(subRoadWidth + 6, 1.5, 16), tunnelShellMat);
-        ceiling.position.set(c.x, c.y + 13, c.z);
-        ceiling.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
-        scene.add(ceiling);
+        ceiling.position.set(c.x, c.y + 13, c.z); ceiling.rotation.y = Math.atan2(f.tangent.x, f.tangent.z); scene.add(ceiling);
         const lightBar = new THREE.Mesh(new THREE.BoxGeometry(18, 0.45, 2.2), stripMat);
-        lightBar.position.set(c.x, c.y + 12.1, c.z);
-        lightBar.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
-        scene.add(lightBar);
-        if (i % 6 === 0) {
-          const pt = new THREE.PointLight(z.lightColor, 18, 65);
-          pt.position.set(c.x, c.y + 10.5, c.z);
-          scene.add(pt);
-        }
+        lightBar.position.set(c.x, c.y + 12.1, c.z); lightBar.rotation.y = Math.atan2(f.tangent.x, f.tangent.z); scene.add(lightBar);
+        if (i % 6 === 0) { const pt = new THREE.PointLight(z.lightColor, 18, 65); pt.position.set(c.x, c.y + 10.5, c.z); scene.add(pt); }
       }
     }
   }
-
-  // Buildings flanking BOTH sides of each zone, strictly outside road clearance.
   const bldgColors = [0x243447, 0x35495e, 0x455a64, 0x1e2c3a, 0x3b4d61];
   for (let i = 1; i < 12; i++) {
-    const t = z.start + (z.end - z.start) * (i / 12);
-    const f = getFrame(t, -1), blend = getBranchBlend(t, z);
-    if (blend < 0.35) continue;
-    const h = 85 + ((i * 37) % 120);
-    const mat = new THREE.MeshStandardMaterial({ color: bldgColors[i % bldgColors.length], roughness: 0.7 });
+    const t = z.start + (z.end - z.start) * (i / 12), f = getFrame(t, -1);
+    if (getBranchBlend(t, z) < 0.35) continue;
+    const h = 85 + ((i * 37) % 120), mat = new THREE.MeshStandardMaterial({ color: bldgColors[i % bldgColors.length], roughness: 0.7 });
     for (const [sub, sign] of [[0, -1], [1, 1]]) {
       const c = getBranchCenter(f, sub).addScaledVector(f.right, sign * (subRoadWidth / 2 + 52));
       const b = new THREE.Mesh(new THREE.BoxGeometry(58, h, 56), mat);
-      b.position.set(c.x, h / 2, c.z);
-      b.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
-      scene.add(b);
+      b.position.set(c.x, h / 2, c.z); b.rotation.y = Math.atan2(f.tangent.x, f.tangent.z); scene.add(b);
     }
   }
 }
 
-// Street lights, trees, bushes, and look-alike city buildings keeping road corridors clear.
-const poleMat = new THREE.MeshStandardMaterial({ color: 0x374151, metalness: 0.6 });
-const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff3b0 });
-const trunkMat = new THREE.MeshStandardMaterial({ color: 0x684323 });
-const leafMat = new THREE.MeshStandardMaterial({ color: 0x17652b });
-const bushMat = new THREE.MeshStandardMaterial({ color: 0x227a36 });
-const cityMat = new THREE.MeshStandardMaterial({ color: 0x3b4c5e, roughness: 0.75 });
-
+const poleMat = new THREE.MeshStandardMaterial({ color: 0x374151, metalness: 0.6 }), lampMat = new THREE.MeshBasicMaterial({ color: 0xfff3b0 });
+const trunkMat = new THREE.MeshStandardMaterial({ color: 0x684323 }), leafMat = new THREE.MeshStandardMaterial({ color: 0x17652b }), bushMat = new THREE.MeshStandardMaterial({ color: 0x227a36 }), cityMat = new THREE.MeshStandardMaterial({ color: 0x3b4c5e, roughness: 0.75 });
 function isNearAnyRoad(x, z, minClearance) {
   for (let i = 0; i < trackSamples.length; i += 12) {
     const s = trackSamples[i];
     if (Math.hypot(x - s.point.x, z - s.point.z) < minClearance) return true;
-    if (s.zone) {
-      const f = getFrame(s.progress, -1);
-      const c0 = getBranchCenter(f, 0), c1 = getBranchCenter(f, 1);
-      if (Math.hypot(x - c0.x, z - c0.z) < roadWidth * 0.75 || Math.hypot(x - c1.x, z - c1.z) < roadWidth * 0.75) return true;
-    }
+    if (s.zone) { const f = getFrame(s.progress, -1); if (Math.hypot(x - getBranchCenter(f, 0).x, z - getBranchCenter(f, 0).z) < roadWidth * 0.75 || Math.hypot(x - getBranchCenter(f, 1).x, z - getBranchCenter(f, 1).z) < roadWidth * 0.75) return true; }
   }
   return false;
 }
-
 for (let i = 0; i < 90; i++) {
-  const f = getFrame(i / 90, -1);
-  if (f.zone && f.zone.type === 'tunnel') continue;
+  const f = getFrame(i / 90, -1); if (f.zone?.type === 'tunnel') continue;
   for (const side of [-1, 1]) {
-    const p = f.point.clone().addScaledVector(f.right, side * (roadWidth / 2 + 5));
-    const lamp = new THREE.Group();
+    const p = f.point.clone().addScaledVector(f.right, side * (roadWidth / 2 + 5)), lamp = new THREE.Group();
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 16, 6), poleMat); pole.position.y = 8;
     const head = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.7, 1.4), lampMat); head.position.set(-side * 1.2, 16, 0);
-    lamp.add(pole, head); lamp.position.set(p.x, p.y, p.z);
-    lamp.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
-    scene.add(lamp);
+    lamp.add(pole, head); lamp.position.set(p.x, p.y, p.z); lamp.rotation.y = Math.atan2(f.tangent.x, f.tangent.z); scene.add(lamp);
   }
 }
 for (let i = 0; i < 420; i++) {
-  const x = (Math.random() - 0.5) * 2200, z = (Math.random() - 0.5) * 2000;
-  if (isNearAnyRoad(x, z, 62)) continue;
-  if (i % 3 === 0) {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(46, 55 + (i % 4) * 22, 46), cityMat);
-    b.position.set(x, b.geometry.parameters.height / 2, z); scene.add(b);
-  } else if (i % 3 === 1) {
-    const t = new THREE.Group();
-    const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.8, 5, 6), trunkMat); tr.position.y = 2.5;
-    const lv = new THREE.Mesh(new THREE.ConeGeometry(4.2, 10, 7), leafMat); lv.position.y = 8.5;
-    t.add(tr, lv); t.position.set(x, 0, z); scene.add(t);
-  } else {
-    const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(3.6, 0), bushMat);
-    bush.position.set(x, 2.2, z); scene.add(bush);
-  }
+  const x = (Math.random() - 0.5) * 2200, z = (Math.random() - 0.5) * 2000; if (isNearAnyRoad(x, z, 62)) continue;
+  if (i % 3 === 0) { const h = 55 + (i % 4) * 22, b = new THREE.Mesh(new THREE.BoxGeometry(46, h, 46), cityMat); b.position.set(x, h / 2, z); scene.add(b); }
+  else if (i % 3 === 1) { const t = new THREE.Group(), tr = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.8, 5, 6), trunkMat); tr.position.y = 2.5; const lv = new THREE.Mesh(new THREE.ConeGeometry(4.2, 10, 7), leafMat); lv.position.y = 8.5; t.add(tr, lv); t.position.set(x, 0, z); scene.add(t); }
+  else { const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(3.6, 0), bushMat); bush.position.set(x, 2.2, z); scene.add(bush); }
 }
 
-// Big ramps only (no connecting roads).
 const ramps = [];
 const rampMat = new THREE.MeshStandardMaterial({ color: 0xe638b8, emissive: 0x8d1577, emissiveIntensity: 0.95, roughness: 0.25, metalness: 0.4, side: THREE.DoubleSide });
 function addBigRamp(progress, subRoad, lateralOffset = 0, launchVy = 38, boostSpeed = 670, customPos = null) {
-  const f = getFrame(progress, subRoad);
-  const center = customPos ? customPos.clone() : getBranchCenter(f, subRoad).addScaledVector(f.right, lateralOffset);
+  const f = getFrame(progress, subRoad), center = customPos ? customPos.clone() : getBranchCenter(f, subRoad).addScaledVector(f.right, lateralOffset);
   const ramp = new THREE.Mesh(new THREE.BoxGeometry(28, 2.2, 44), rampMat);
-  ramp.position.copy(center).add(new THREE.Vector3(0, 3.6, 0));
-  ramp.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
-  ramp.rotateX(-0.34);
-  scene.add(ramp);
+  ramp.position.copy(center).add(new THREE.Vector3(0, 3.6, 0)); ramp.rotation.y = Math.atan2(f.tangent.x, f.tangent.z); ramp.rotateX(-0.34); scene.add(ramp);
   ramps.push({ id: `ramp-${progress}-${subRoad}-${lateralOffset}`, pos: center.clone(), subRoad, launchVy, boostSpeed });
 }
 for (const z of ZONES) {
-  if (z.type === 'flyover') {
-    addBigRamp(z.gapStart - 0.016, 0, 0, 42, 680);
-    addBigRamp(z.gapStart - 0.016, 1, 0, 40, 670);
-  }
+  if (z.type === 'flyover') { addBigRamp(z.gapStart - 0.016, 0, 0, 42, 680); addBigRamp(z.gapStart - 0.016, 1, 0, 40, 670); }
   const f0 = getFrame(z.start + 0.015, -1);
   addBigRamp(z.start + 0.015, 0, 0, 44, 690, f0.point.clone().addScaledVector(f0.right, -110));
   addBigRamp(z.start + 0.015, 1, 0, 44, 690, f0.point.clone().addScaledVector(f0.right, 110));
@@ -357,18 +254,49 @@ function createCar(color) {
   return car;
 }
 
-const player = createCar(0xe51d32);
-scene.add(player);
-const startFrame = getFrame(0, -1);
-const playerPosition = startFrame.point.clone();
+const player = createCar(0xe51d32); scene.add(player);
+const startFrame = getFrame(0, -1), playerPosition = startFrame.point.clone();
 let playerHeading = Math.atan2(startFrame.tangent.x, startFrame.tangent.z);
-let playerVy = 0, playerProgress = 0, activeSubRoad = -1, speed = 0, boostTimer = 0, rampCooldown = 0, collisionCooldown = 0;
-let spinRemaining = 0, spinSeq = '';
+let playerVy = 0, playerProgress = 0, activeSubRoad = -1, speed = 0, rampCooldown = 0, collisionCooldown = 0;
+
+// Nitro & 360° stunt state (0..1000)
+const BASE_MAX_SPEED = 470, MAX_NITRO = 1000;
+let nitro = 0, nitroTimer = 0, nitroMult = 1;
+let spinRemaining = 0, spinSeq = '', airSpinDone = false, rampBonusGranted = false, airborne = false;
+
+function addNitro(amount) {
+  nitro = Math.min(MAX_NITRO, nitro + amount);
+}
 
 function trigger360Spin() {
-  if (spinRemaining <= 0.1) spinRemaining = Math.PI * 2;
+  if (spinRemaining > 0.1) return;
+  spinRemaining = Math.PI * 2;
+  if (airborne) {
+    airSpinDone = true;
+    addNitro(rampBonusGranted ? 750 : 250);
+  } else {
+    addNitro(250);
+  }
 }
-document.getElementById('ssBtn').addEventListener('click', trigger360Spin);
+
+function activateNitro() {
+  const now = performance.now();
+  const isDouble = now - lastSpaceTime < 350;
+  lastSpaceTime = now;
+  if (isDouble) {
+    if (nitro >= MAX_NITRO) {
+      nitro = 0;
+      nitroMult = 1.7;
+      nitroTimer = 4.0;
+    }
+  } else {
+    if (nitro > 0) {
+      nitroMult = 1.3;
+      nitroTimer = 8.0;
+    }
+  }
+}
+let lastSpaceTime = 0;
 
 const aiColors = [0x1478ff,0xffd21c,0xf1f1f1,0x18b66a,0xff7a18,0x9b59ff,0x00c7b7,0xff4fa3,0xb8c3cc];
 const aiNames = ['Blue Falcon','Yellow Arrow','Silver Storm','Green Viper','Orange Comet','Purple Flash','Teal Rocket','Pink Panther','Titanium'];
@@ -383,10 +311,7 @@ const remoteColors = [0x00e5ff,0xff8c42,0xc77dff,0x7cff6b,0xff5c9a,0xffe45c,0xff
 const roomInput = document.getElementById('roomInput'), multiStatus = document.getElementById('multiStatus'), roomCodeDisplay = document.getElementById('roomCode'), inviteLinkDisplay = document.getElementById('inviteLink');
 const setMultiStatus = msg => multiStatus.textContent = msg;
 const normalizeRoom = v => v.toLowerCase().trim().replace(/[^a-z-]/g, '').replace(/-+/g, '-');
-function showRoom(code) {
-  multiplayerRoom = code; roomInput.value = code; roomCodeDisplay.textContent = 'ROOM CODE: ' + code;
-  const invite = new URL(location.href); invite.searchParams.set('room', code); inviteLinkDisplay.textContent = invite.toString();
-}
+function showRoom(code) { multiplayerRoom = code; roomInput.value = code; roomCodeDisplay.textContent = 'ROOM CODE: ' + code; const invite = new URL(location.href); invite.searchParams.set('room', code); inviteLinkDisplay.textContent = invite.toString(); }
 function upsertRemote(state) {
   if (!state || state.id === socket?.id) return;
   let other = remotePlayers.get(state.id);
@@ -395,14 +320,11 @@ function upsertRemote(state) {
 }
 function joinRoom(code) {
   if (!socket?.connected) return setMultiStatus('Server is not connected yet.');
-  const clean = normalizeRoom(code);
-  if (!clean) return setMultiStatus('Enter a valid five-word room code.');
+  const clean = normalizeRoom(code); if (!clean) return setMultiStatus('Enter a valid five-word room code.');
   socket.emit('join-room', clean, res => {
     if (!res?.ok) return setMultiStatus(res?.error || 'Could not join that room.');
-    multiplayerHost = false; multiplayerReady = true; showRoom(res.code);
-    (res.roster || []).forEach(upsertRemote);
-    setMultiStatus(`Joined! ${res.players} racer(s) in this room.`);
-    if (res.started) startCountdownForRoom();
+    multiplayerHost = false; multiplayerReady = true; showRoom(res.code); (res.roster || []).forEach(upsertRemote);
+    setMultiStatus(`Joined! ${res.players} racer(s) in this room.`); if (res.started) startCountdownForRoom();
   });
 }
 if (socket) {
@@ -413,25 +335,29 @@ if (socket) {
   socket.on('player-state', upsertRemote);
   socket.on('race-start', () => { if (!raceStarted && !countdownActive && !finished) startCountdownForRoom(); });
 }
-document.getElementById('createRoomButton').addEventListener('click', () => {
-  if (!socket?.connected) return setMultiStatus('Waiting for server connection…');
-  socket.emit('create-room', res => { if (!res?.ok) return setMultiStatus(res?.error || 'Could not create room.'); multiplayerHost = true; multiplayerReady = true; showRoom(res.code); setMultiStatus('Room created! Share the invite link.'); });
-});
+document.getElementById('createRoomButton').addEventListener('click', () => { if (!socket?.connected) return setMultiStatus('Waiting for server connection…'); socket.emit('create-room', res => { if (!res?.ok) return setMultiStatus(res?.error || 'Could not create room.'); multiplayerHost = true; multiplayerReady = true; showRoom(res.code); setMultiStatus('Room created! Share the invite link.'); }); });
 document.getElementById('joinRoomButton').addEventListener('click', () => joinRoom(roomInput.value));
-document.getElementById('copyInviteButton').addEventListener('click', async () => {
-  const invite = new URL(location.href); if (multiplayerRoom) invite.searchParams.set('room', multiplayerRoom);
-  try { await navigator.clipboard.writeText(invite.toString()); setMultiStatus('Invite link copied!'); } catch {}
-});
+document.getElementById('copyInviteButton').addEventListener('click', async () => { const invite = new URL(location.href); if (multiplayerRoom) invite.searchParams.set('room', multiplayerRoom); try { await navigator.clipboard.writeText(invite.toString()); setMultiStatus('Invite link copied!'); } catch {} });
 const roomFromUrl = new URLSearchParams(location.search).get('room');
 if (roomFromUrl) { roomInput.value = roomFromUrl; const tryJoin = () => socket?.connected ? joinRoom(roomFromUrl) : setTimeout(tryJoin, 350); tryJoin(); }
 
 const keys = {};
+let sHoldTime = 0, sTapped = false;
 window.addEventListener('keydown', e => {
-  const k = e.key.toLowerCase(); keys[k] = true;
+  const k = e.key.toLowerCase();
+  const wasDown = !!keys[k];
+  keys[k] = true;
   if ([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(k)) e.preventDefault();
-  if (k === 's' || k === 'x') { spinSeq = (spinSeq + k).slice(-2); if (spinSeq === 'ss') { trigger360Spin(); spinSeq = ''; } }
+  if (k === ' ' && !wasDown) activateNitro();
+  if (k === 's' && !wasDown) { sHoldTime = 0; sTapped = true; }
+  if ((k === 's' || k === 'x') && !wasDown) { spinSeq = (spinSeq + k).slice(-2); if (spinSeq === 'ss') { trigger360Spin(); spinSeq = ''; } }
 });
-window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+window.addEventListener('keyup', e => {
+  const k = e.key.toLowerCase();
+  keys[k] = false;
+  if (k === 's' && sTapped && sHoldTime < 0.22) addNitro(100);
+  if (k === 's') sTapped = false;
+});
 
 function getRoadSurfaceAt(pos, preferredSubRoad) {
   let best = null;
@@ -440,10 +366,8 @@ function getRoadSurfaceAt(pos, preferredSubRoad) {
     for (const sub of (s.zone ? [0, 1] : [-1])) {
       const f = getFrame(s.progress, sub), center = getBranchCenter(f, sub);
       const dist = Math.hypot(pos.x - center.x, pos.z - center.z);
-      const inGap = isGapAt(s.progress, f.zone);
-      const halfW = (f.zone ? subRoadWidth : roadWidth) / 2 + 4;
       const score = dist + (sub === preferredSubRoad ? -8 : 0);
-      if (!best || score < best.score) best = { score, dist, halfW, inGap, progress: s.progress, subRoad: sub, center, tangent: f.tangent, zone: f.zone, y: center.y };
+      if (!best || score < best.score) best = { score, dist, halfW: (f.zone ? subRoadWidth : roadWidth) / 2 + 4, inGap: isGapAt(s.progress, f.zone), progress: s.progress, subRoad: sub, center, tangent: f.tangent, zone: f.zone, y: center.y };
     }
   }
   return best;
@@ -454,17 +378,27 @@ function respawnAtNearestRoadAtZero(surface) {
   playerProgress = Math.round(playerProgress - safeT) + safeT;
   activeSubRoad = surface.subRoad; playerPosition.copy(c); player.position.set(c.x, c.y, c.z);
   playerHeading = Math.atan2(f.tangent.x, f.tangent.z); player.rotation.set(0, playerHeading, 0);
-  playerVy = 0; speed = 0; boostTimer = 0; spinRemaining = 0;
+  playerVy = 0; speed = 0; nitroTimer = 0; spinRemaining = 0; airSpinDone = false; rampBonusGranted = false; airborne = false;
 }
+
 function updatePlayer(dt) {
   if (collisionCooldown > 0) collisionCooldown -= dt;
   if (rampCooldown > 0) rampCooldown -= dt;
-  if (boostTimer > 0) boostTimer -= dt;
+  if (keys.s || keys.arrowdown) sHoldTime += dt;
 
-  const maxSpeed = boostTimer > 0 ? 690 : 470;
+  // Single-S steady recharge: 100/1000 per second when holding S gently or tapping.
+  if (keys.s && !keys.w && nitroTimer <= 0) addNitro(100 * dt);
+
+  let maxSpeed = BASE_MAX_SPEED;
+  if (nitroTimer > 0) {
+    nitroTimer = Math.max(0, nitroTimer - dt);
+    maxSpeed = BASE_MAX_SPEED * nitroMult;
+    speed = Math.max(speed, maxSpeed * 0.92);
+    if (nitroTimer === 0) nitroMult = 1;
+  }
+
   if (keys.w || keys.arrowup) speed += 285 * dt; else speed -= 10 * dt;
-  if (keys.s || keys.arrowdown) speed -= 320 * dt;
-  if (keys[' ']) speed -= 190 * dt;
+  if ((keys.s || keys.arrowdown) && nitroTimer <= 0) speed -= 220 * dt;
   speed = THREE.MathUtils.clamp(speed, 0, maxSpeed);
 
   let turn = 0;
@@ -487,16 +421,19 @@ function updatePlayer(dt) {
   if (rampCooldown <= 0) {
     for (const r of ramps) {
       if (Math.hypot(playerPosition.x - r.pos.x, playerPosition.z - r.pos.z) < 28 && Math.abs(player.position.y - r.pos.y) < 24) {
-        playerVy = Math.max(playerVy, r.launchVy); speed = Math.max(speed, r.boostSpeed); boostTimer = 3.0; rampCooldown = 0.65;
+        playerVy = Math.max(playerVy, r.launchVy); speed = Math.max(speed, r.boostSpeed); rampCooldown = 0.75;
         if (r.subRoad === 0 || r.subRoad === 1) activeSubRoad = r.subRoad;
+        if (!rampBonusGranted) { rampBonusGranted = true; addNitro(250); }
         break;
       }
     }
   }
 
   const supported = !surface.inGap && surface.dist <= surface.halfW && player.position.y <= surface.y + 4.5 && playerVy <= 2.5;
-  if (supported) { player.position.y = surface.y; playerVy = 0; }
-  else {
+  if (supported) {
+    player.position.y = surface.y; playerVy = 0; airborne = false; rampBonusGranted = false; airSpinDone = false;
+  } else {
+    airborne = true;
     playerVy -= 28 * dt; player.position.y += playerVy * dt;
     if (player.position.y <= (surface.inGap ? 0.1 : Math.min(0.1, surface.y - 6)) && playerVy < 0) { respawnAtNearestRoadAtZero(surface); return; }
   }
@@ -512,39 +449,20 @@ function updatePlayer(dt) {
   playerProgress += distance / trackLength;
 }
 
-function placeAICar(car, progress, lane, subRoad) {
-  const f = getFrame(progress, subRoad), c = getBranchCenter(f, subRoad);
-  const p = c.addScaledVector(f.right, lane * 0.65);
-  car.position.set(p.x, c.y + (isGapAt(progress, f.zone) ? 18 : 0), p.z);
-  car.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
-}
-function updateAI(dt) {
-  for (const a of ai) { a.progress = Math.min(totalLaps, a.progress + (a.speed / 3.6) * dt / trackLength); placeAICar(a.mesh, a.progress, a.lane, a.subRoad); }
-}
-function getStandings() {
-  return [{ name: 'YOU', progress: playerProgress }, ...ai.map(a => ({ name: a.name, progress: a.progress })), ...[...remotePlayers.values()].map(r => ({ name: r.name || 'FRIEND', progress: r.progress || 0 }))].sort((a, b) => b.progress - a.progress);
-}
+function placeAICar(car, progress, lane, subRoad) { const f = getFrame(progress, subRoad), c = getBranchCenter(f, subRoad), p = c.addScaledVector(f.right, lane * 0.65); car.position.set(p.x, c.y + (isGapAt(progress, f.zone) ? 18 : 0), p.z); car.rotation.y = Math.atan2(f.tangent.x, f.tangent.z); }
+function updateAI(dt) { for (const a of ai) { a.progress = Math.min(totalLaps, a.progress + (a.speed / 3.6) * dt / trackLength); placeAICar(a.mesh, a.progress, a.lane, a.subRoad); } }
+function getStandings() { return [{ name: 'YOU', progress: playerProgress }, ...ai.map(a => ({ name: a.name, progress: a.progress })), ...[...remotePlayers.values()].map(r => ({ name: r.name || 'FRIEND', progress: r.progress || 0 }))].sort((a, b) => b.progress - a.progress); }
 
 const mapCanvas = document.getElementById('map'), mapCtx = mapCanvas.getContext('2d');
 function drawMap() {
-  const ctx = mapCtx, w = mapCanvas.width, h = mapCanvas.height;
-  ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#142d1a'; ctx.fillRect(0, 0, w, h);
+  const ctx = mapCtx, w = mapCanvas.width, h = mapCanvas.height; ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#142d1a'; ctx.fillRect(0, 0, w, h);
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  for (const s of trackSamples) {
-    const f = getFrame(s.progress, -1), pts = s.zone ? [getBranchCenter(f, 0), getBranchCenter(f, 1)] : [s.point];
-    for (const p of pts) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z); }
-  }
-  const scale = Math.min((w - 36) / (maxX - minX), (h - 36) / (maxZ - minZ));
-  const ox = (w - (maxX - minX) * scale) / 2, oy = (h - (maxZ - minZ) * scale) / 2;
+  for (const s of trackSamples) { const f = getFrame(s.progress, -1), pts = s.zone ? [getBranchCenter(f, 0), getBranchCenter(f, 1)] : [s.point]; for (const p of pts) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z); } }
+  const scale = Math.min((w - 36) / (maxX - minX), (h - 36) / (maxZ - minZ)), ox = (w - (maxX - minX) * scale) / 2, oy = (h - (maxZ - minZ) * scale) / 2;
   const mp = p => ({ x: ox + (p.x - minX) * scale, y: oy + (p.z - minZ) * scale });
   const drawLine = (pts, color, width) => { ctx.beginPath(); pts.forEach((p, i) => { const q = mp(p); if (i === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y); }); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.stroke(); };
   drawLine(trackSamples.filter(s => !s.zone).map(s => s.point), '#46525c', 8);
-  for (const z of ZONES) {
-    for (const sub of [0, 1]) {
-      const pts = trackSamples.filter(s => s.progress >= z.start && s.progress <= z.end && !isGapAt(s.progress, z)).map(s => getBranchCenter(getFrame(s.progress, sub), sub));
-      drawLine(pts, z.type === 'tunnel' ? '#f59e0b' : '#a855f7', 6);
-    }
-  }
+  for (const z of ZONES) for (const sub of [0, 1]) drawLine(trackSamples.filter(s => s.progress >= z.start && s.progress <= z.end && !isGapAt(s.progress, z)).map(s => getBranchCenter(getFrame(s.progress, sub), sub)), z.type === 'tunnel' ? '#f59e0b' : '#a855f7', 6);
   const dot = (pos, color) => { const q = mp(pos); ctx.beginPath(); ctx.arc(q.x, q.y, 7, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke(); };
   ai.forEach((a, i) => dot(a.mesh.position, '#' + aiColors[i].toString(16).padStart(6, '0')));
   remotePlayers.forEach(r => dot(r.mesh.position, '#c77dff'));
@@ -557,30 +475,16 @@ document.getElementById('startButton').addEventListener('click', () => { if (fin
 function finishRace() { if (finished) return; finished = true; raceStarted = false; const order = getStandings(), rank = order.findIndex(r => r.name === 'YOU') + 1; document.getElementById('centerMessage').style.display = 'flex'; document.querySelector('#centerMessage h1').textContent = order[0].name + ' WINS!'; document.querySelector('#centerMessage p').innerHTML = `Position: ${rank} / ${order.length} • Time: ${raceTime.toFixed(1)}s<div id="leaderboard">${order.map((r, i) => `${i + 1}. ${r.name}${i === 0 ? ' 🏆' : ''}`).join('<br>')}</div>`; document.getElementById('startButton').textContent = 'PLAY AGAIN'; }
 
 const cameraTarget = new THREE.Vector3();
-function updateCamera(dt) {
-  const bx = -Math.sin(playerHeading), bz = -Math.cos(playerHeading);
-  camera.position.lerp(new THREE.Vector3(player.position.x + bx * 20, player.position.y + 9.5, player.position.z + bz * 20), 1 - Math.exp(-5 * dt));
-  cameraTarget.set(player.position.x + Math.sin(playerHeading) * 14, player.position.y + 1.5, player.position.z + Math.cos(playerHeading) * 14);
-  camera.lookAt(cameraTarget);
-}
-function sendMyNetworkState(dt) {
-  if (!socket || !multiplayerReady || !multiplayerRoom) return;
-  networkSendClock += dt; if (networkSendClock < 0.05) return; networkSendClock = 0;
-  socket.emit('player-state', { x: playerPosition.x, y: player.position.y, z: playerPosition.z, vy: playerVy, heading: playerHeading + ((Math.PI * 2) - spinRemaining) % (Math.PI * 2), speed, progress: playerProgress, subRoad: activeSubRoad, name: 'RACER' });
-}
-function updateRemotePlayers(dt) {
-  for (const other of remotePlayers.values()) {
-    const t = other.target; if (!t) continue;
-    other.mesh.position.lerp(new THREE.Vector3(t.x, t.y, t.z), 1 - Math.exp(-14 * dt));
-    let diff = ((t.heading - other.mesh.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-    other.mesh.rotation.y += diff * (1 - Math.exp(-14 * dt));
-  }
-}
+function updateCamera(dt) { const bx = -Math.sin(playerHeading), bz = -Math.cos(playerHeading); camera.position.lerp(new THREE.Vector3(player.position.x + bx * 20, player.position.y + 9.5, player.position.z + bz * 20), 1 - Math.exp(-5 * dt)); cameraTarget.set(player.position.x + Math.sin(playerHeading) * 14, player.position.y + 1.5, player.position.z + Math.cos(playerHeading) * 14); camera.lookAt(cameraTarget); }
+function sendMyNetworkState(dt) { if (!socket || !multiplayerReady || !multiplayerRoom) return; networkSendClock += dt; if (networkSendClock < 0.05) return; networkSendClock = 0; socket.emit('player-state', { x: playerPosition.x, y: player.position.y, z: playerPosition.z, vy: playerVy, heading: playerHeading + ((Math.PI * 2) - spinRemaining) % (Math.PI * 2), speed, progress: playerProgress, subRoad: activeSubRoad, name: 'RACER' }); }
+function updateRemotePlayers(dt) { for (const other of remotePlayers.values()) { const t = other.target; if (!t) continue; other.mesh.position.lerp(new THREE.Vector3(t.x, t.y, t.z), 1 - Math.exp(-14 * dt)); let diff = ((t.heading - other.mesh.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI; other.mesh.rotation.y += diff * (1 - Math.exp(-14 * dt)); } }
 function updateHUD() {
   const order = getStandings(), rank = order.findIndex(r => r.name === 'YOU') + 1;
   document.getElementById('speed').textContent = Math.round(speed) + ' KM/H';
   document.getElementById('lap').textContent = Math.min(Math.floor(playerProgress) + 1, totalLaps) + ' / ' + totalLaps;
   document.getElementById('position').textContent = rank + ' / ' + order.length;
+  document.getElementById('nitroText').textContent = Math.round(nitro) + ' / 1000';
+  document.getElementById('nitroFill').style.width = (nitro / MAX_NITRO * 100) + '%';
   const m = Math.floor(raceTime / 60), s = Math.floor(raceTime % 60);
   document.getElementById('timer').textContent = String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
   drawMap();
@@ -590,11 +494,7 @@ const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.04);
-  if (countdownActive) {
-    countdownTime -= dt; const el = document.getElementById('countdown');
-    if (countdownTime > 2.5) el.textContent = '3'; else if (countdownTime > 1.5) el.textContent = '2'; else if (countdownTime > 0.5) el.textContent = '1'; else if (countdownTime > 0) el.textContent = 'GO!';
-    else { el.style.display = 'none'; countdownActive = false; raceStarted = true; }
-  }
+  if (countdownActive) { countdownTime -= dt; const el = document.getElementById('countdown'); if (countdownTime > 2.5) el.textContent = '3'; else if (countdownTime > 1.5) el.textContent = '2'; else if (countdownTime > 0.5) el.textContent = '1'; else if (countdownTime > 0) el.textContent = 'GO!'; else { el.style.display = 'none'; countdownActive = false; raceStarted = true; } }
   if (raceStarted && !finished) { raceTime += dt; updatePlayer(dt); updateAI(dt); updateHUD(); if (playerProgress >= totalLaps) finishRace(); }
   sendMyNetworkState(dt); updateRemotePlayers(dt); updateCamera(dt); renderer.render(scene, camera);
 }
