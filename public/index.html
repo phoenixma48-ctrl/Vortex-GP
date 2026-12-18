@@ -41,7 +41,7 @@ button{background:#00c9ee;color:#00131a;border:0;border-radius:8px;padding:15px 
   <div id="roomCode"></div><div id="inviteLink"></div><div class="multiRow"><button id="copyInviteButton" type="button">COPY INVITE LINK</button></div><div id="multiStatus">Connecting to multiplayer server…</div>
  </div>
  <h1>RACING CHAMPIONSHIP</h1>
- <p>3-LAP MEGA CIRCUIT • TYPE SS: 360° • SINGLE S: RECHARGE • SPACE: NITRO (1x +30% 8s / 2x FULL +70% 4s)</p>
+ <p>3-LAP MEGA CIRCUIT • WIDE SUB-ROADS • HEMISPHERE TUNNELS • SS: 360° • SPACE: NITRO</p>
  <button id="startButton">START RACE</button>
 </div>
 <div id="help">W: ACCEL | SINGLE S: CHARGE NITRO | A/D: STEER | SS: 360° | SPACE: 1x NITRO | 2x SPACE (FULL): OVERDRIVE</div>
@@ -51,7 +51,7 @@ import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.m
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87c9ed);
-scene.fog = new THREE.Fog(0x87c9ed, 190, 740);
+scene.fog = new THREE.Fog(0x87c9ed, 200, 780);
 const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 4200);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
@@ -66,12 +66,6 @@ sun.position.set(-280, 340, 180);
 sun.castShadow = true;
 scene.add(sun);
 
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), new THREE.MeshStandardMaterial({ color: 0x2f7d38 }));
-ground.rotation.x = -Math.PI / 2;
-ground.position.y = -0.2;
-ground.receiveShadow = true;
-scene.add(ground);
-
 const trackPoints = [
   [-420,0,220],[-270,0,245],[-110,0,255],[60,0,240],[230,0,220],[380,0,175],
   [495,0,90],[540,0,-30],[520,0,-165],[435,0,-275],[305,0,-355],[155,0,-380],
@@ -80,18 +74,19 @@ const trackPoints = [
 
 const curve = new THREE.CatmullRomCurve3(trackPoints, true, 'catmullrom', 0.16);
 const trackLength = curve.getLength();
-const roadWidth = 60, subRoadWidth = 60, segments = 3200, totalLaps = 3;
+const roadWidth = 60, subRoadWidth = 104, segments = 3200, totalLaps = 3;
 
+// 2 distinct flyovers (with gaps) + 2 underground hemisphere tunnels (no ramps inside tunnels).
 const ZONES = [
-  { type: 'flyover', style: 'steel', start: 0.11, end: 0.23, gapStart: 0.162, gapEnd: 0.182, leftOffset: -165, rightOffset: 165, liftA: 34, liftB: 12, colorA: 0x4b2c5e, colorB: 0x1c3d52 },
-  { type: 'tunnel',  style: 'neon',  start: 0.34, end: 0.46, leftOffset: -155, rightOffset: 155, depth: -11, lightColor: 0x00f5ff, colorA: 0x1b222c, colorB: 0x241e30 },
-  { type: 'flyover', style: 'arch',  start: 0.58, end: 0.70, gapStart: 0.632, gapEnd: 0.652, leftOffset: -175, rightOffset: 175, liftA: 20, liftB: 42, colorA: 0x5c2b29, colorB: 0x234c3c },
-  { type: 'tunnel',  style: 'amber', start: 0.80, end: 0.92, leftOffset: -160, rightOffset: 160, depth: -13, lightColor: 0xffb703, colorA: 0x262421, colorB: 0x1d2b33 }
+  { type: 'flyover', style: 'steel', start: 0.11, end: 0.23, gapStart: 0.162, gapEnd: 0.182, leftOffset: -195, rightOffset: 195, liftA: 34, liftB: 12, colorA: 0x4b2c5e, colorB: 0x1c3d52 },
+  { type: 'tunnel',  style: 'neon',  start: 0.34, end: 0.46, leftOffset: -185, rightOffset: 185, depth: -18, lightColor: 0x00f5ff, colorA: 0x1a202a, colorB: 0x221d30 },
+  { type: 'flyover', style: 'arch',  start: 0.58, end: 0.70, gapStart: 0.632, gapEnd: 0.652, leftOffset: -205, rightOffset: 205, liftA: 20, liftB: 42, colorA: 0x5c2b29, colorB: 0x234c3c },
+  { type: 'tunnel',  style: 'amber', start: 0.80, end: 0.92, leftOffset: -190, rightOffset: 190, depth: -20, lightColor: 0xffb703, colorA: 0x24221f, colorB: 0x1b2932 }
 ];
 
 const getZone = t => ZONES.find(z => { const w = ((t % 1) + 1) % 1; return w >= z.start && w <= z.end; }) || null;
 const isGapAt = (t, z) => { if (!z || z.type !== 'flyover') return false; const w = ((t % 1) + 1) % 1; return w >= z.gapStart && w <= z.gapEnd; };
-const getBranchBlend = (t, z) => !z ? 0 : THREE.MathUtils.smoothstep(Math.min(((t - z.start) / (z.end - z.start)) / 0.16, (1 - (t - z.start) / (z.end - z.start)) / 0.16, 1), 0, 1);
+const getBranchBlend = (t, z) => !z ? 0 : THREE.MathUtils.smoothstep(Math.min(((t - z.start) / (z.end - z.start)) / 0.18, (1 - (t - z.start) / (z.end - z.start)) / 0.18, 1), 0, 1);
 
 function getFrame(progress, subRoad = -1) {
   const t = ((progress % 1) + 1) % 1;
@@ -101,8 +96,15 @@ function getFrame(progress, subRoad = -1) {
   const zone = getZone(t);
   let y = 0;
   if (zone) {
-    const arch = Math.pow(Math.sin(Math.PI * ((t - zone.start) / (zone.end - zone.start))), 1.1);
-    y = zone.type === 'flyover' ? arch * (subRoad === 0 ? zone.liftA : subRoad === 1 ? zone.liftB : (zone.liftA + zone.liftB) * 0.5) : -arch * Math.abs(zone.depth);
+    const u = (t - zone.start) / (zone.end - zone.start);
+    const arch = Math.pow(Math.sin(Math.PI * u), 1.15);
+    if (zone.type === 'flyover') {
+      y = arch * (subRoad === 0 ? zone.liftA : subRoad === 1 ? zone.liftB : (zone.liftA + zone.liftB) * 0.5);
+    } else {
+      // Smooth dive down into underground tunnel and smooth climb back to surface.
+      const dive = THREE.MathUtils.smoothstep(Math.min(u / 0.24, (1 - u) / 0.24, 1), 0, 1);
+      y = -dive * Math.abs(zone.depth);
+    }
   }
   point.y = y;
   return { point, tangent, right, zone, t };
@@ -116,6 +118,14 @@ function getBranchCenter(f, subRoad) {
 const trackSamples = [];
 for (let i = 0; i < 3000; i++) { const t = i / 3000, f = getFrame(t, -1); trackSamples.push({ progress: t, point: f.point.clone(), right: f.right.clone(), tangent: f.tangent.clone(), zone: f.zone }); }
 
+// Build ground patches outside tunnel cutouts so green grass never covers tunnel portals or interiors.
+const groundMat = new THREE.MeshStandardMaterial({ color: 0x2f7d38, roughness: 0.95 });
+const baseGround = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), groundMat);
+baseGround.rotation.x = -Math.PI / 2;
+baseGround.position.y = -26;
+baseGround.receiveShadow = true;
+scene.add(baseGround);
+
 const borderMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
 function addStripRibbon(L, R, color, yLift) {
   const pos = [], idx = [];
@@ -124,15 +134,15 @@ function addStripRibbon(L, R, color, yLift) {
   const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.85, side: THREE.DoubleSide })); m.receiveShadow = true; scene.add(m);
 }
 function addWhiteMarkings(centers, rights, width, yLift) {
-  const lh = 0.65;
+  const lh = 0.75;
   for (const side of [-1, 1]) {
     const pos = [], idx = [];
     for (let i = 0; i < centers.length; i++) { const c = centers[i].clone().addScaledVector(rights[i], side * (width / 2 - lh)); pos.push(c.x - rights[i].x * lh, c.y + yLift, c.z - rights[i].z * lh, c.x + rights[i].x * lh, c.y + yLift, c.z + rights[i].z * lh); if (i < centers.length - 1) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); scene.add(new THREE.Mesh(g, borderMat));
   }
-  for (let i = 0; i < centers.length - 8; i += 19) {
+  for (let i = 0; i < centers.length - 8; i += 20) {
     const pos = [], idx = [];
-    for (let j = 0; j < 8; j++) { const k = i + j, c = centers[k], r = rights[k]; pos.push(c.x - r.x * 0.55, c.y + yLift + 0.02, c.z - r.z * 0.55, c.x + r.x * 0.55, c.y + yLift + 0.02, c.z + r.z * 0.55); if (j < 7) { const a = j * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
+    for (let j = 0; j < 8; j++) { const k = i + j, c = centers[k], r = rights[k]; pos.push(c.x - r.x * 0.65, c.y + yLift + 0.02, c.z - r.z * 0.65, c.x + r.x * 0.65, c.y + yLift + 0.02, c.z + r.z * 0.65); if (j < 7) { const a = j * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); scene.add(new THREE.Mesh(g, borderMat));
   }
 }
@@ -150,17 +160,98 @@ function buildRangeRibbon(tStart, tEnd, width, yLift, color, subRoad, zone = nul
   flush();
 }
 
+// Surface grass deck with trenches cut out around underground tunnel zones.
+function buildGrassDeck() {
+  const steps = 640;
+  const deckWidth = 520;
+  for (let i = 0; i < steps; i++) {
+    const t0 = i / steps, t1 = (i + 1) / steps;
+    const mid = (t0 + t1) * 0.5;
+    const z = getZone(mid);
+    if (z && z.type === 'tunnel') {
+      const u = (mid - z.start) / (z.end - z.start);
+      const dive = THREE.MathUtils.smoothstep(Math.min(u / 0.24, (1 - u) / 0.24, 1), 0, 1);
+      if (dive > 0.15) continue;
+    }
+    const f0 = getFrame(t0, -1), f1 = getFrame(t1, -1);
+    const L0 = f0.point.clone().addScaledVector(f0.right, -deckWidth), R0 = f0.point.clone().addScaledVector(f0.right, deckWidth);
+    const L1 = f1.point.clone().addScaledVector(f1.right, -deckWidth), R1 = f1.point.clone().addScaledVector(f1.right, deckWidth);
+    const pos = [L0.x,-0.2,L0.z, R0.x,-0.2,R0.z, L1.x,-0.2,L1.z, R1.x,-0.2,R1.z];
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex([0,2,1, 1,2,3]);
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, groundMat); m.receiveShadow = true; scene.add(m);
+  }
+}
+buildGrassDeck();
+
+// Hemisphere tunnel arch shell (flat road base is the sub-road ribbon; curved dome is the edge & ceiling).
+function buildHemisphereTunnel(zone, subRoad) {
+  const radius = subRoadWidth / 2;
+  const arcSegs = 18;
+  const lenSegs = 72;
+  const shellMat = new THREE.MeshStandardMaterial({ color: 0x1d2430, roughness: 0.75, metalness: 0.2, side: THREE.BackSide });
+  const rimMat = new THREE.MeshBasicMaterial({ color: zone.lightColor, side: THREE.DoubleSide });
+  const pos = [], idx = [];
+
+  for (let i = 0; i <= lenSegs; i++) {
+    const t = zone.start + (zone.end - zone.start) * (i / lenSegs);
+    const f = getFrame(t, subRoad), c = getBranchCenter(f, subRoad);
+    const up = new THREE.Vector3(0, 1, 0);
+    const tangent = f.tangent.clone();
+    const right = f.right.clone();
+    for (let a = 0; a <= arcSegs; a++) {
+      const theta = Math.PI * (a / arcSegs); // 0..PI hemisphere dome
+      const p = c.clone()
+        .addScaledVector(right, -Math.cos(theta) * radius)
+        .addScaledVector(up, Math.sin(theta) * (radius * 0.58));
+      pos.push(p.x, p.y, p.z);
+    }
+  }
+  const stride = arcSegs + 1;
+  for (let i = 0; i < lenSegs; i++) {
+    for (let a = 0; a < arcSegs; a++) {
+      const k0 = i * stride + a, k1 = k0 + 1, k2 = (i + 1) * stride + a, k3 = k2 + 1;
+      idx.push(k0, k2, k1, k1, k2, k3);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  scene.add(new THREE.Mesh(g, shellMat));
+
+  // Curved light strips along the hemisphere arch & portal entrances.
+  for (let i = 2; i < lenSegs - 1; i += 6) {
+    const t = zone.start + (zone.end - zone.start) * (i / lenSegs);
+    const f = getFrame(t, subRoad), c = getBranchCenter(f, subRoad);
+    const archPts = [];
+    for (let a = 1; a < arcSegs; a++) {
+      const theta = Math.PI * (a / arcSegs);
+      archPts.push(c.clone().addScaledVector(f.right, -Math.cos(theta) * (radius - 0.6)).add(new THREE.Vector3(0, Math.sin(theta) * (radius * 0.56), 0)));
+    }
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(archPts), 14, 0.75, 6, false), rimMat);
+    scene.add(tube);
+    if (i % 12 === 2) {
+      const pt = new THREE.PointLight(zone.lightColor, 32, 110);
+      pt.position.copy(c).add(new THREE.Vector3(0, radius * 0.42, 0));
+      scene.add(pt);
+    }
+  }
+}
+
 let cursor = 0;
 for (const z of ZONES) { if (z.start > cursor) buildRangeRibbon(cursor, z.start, roadWidth, 0.04, 0x262a30, -1); cursor = z.end; }
 if (cursor < 1) buildRangeRibbon(cursor, 1, roadWidth, 0.04, 0x262a30, -1);
 
 const pillarMat = new THREE.MeshStandardMaterial({ color: 0x6f7b85, metalness: 0.3, roughness: 0.7 });
 const archMat = new THREE.MeshStandardMaterial({ color: 0xc94a38, metalness: 0.4, roughness: 0.4 });
-const tunnelShellMat = new THREE.MeshStandardMaterial({ color: 0x161b22, roughness: 0.9, side: THREE.DoubleSide });
 
 for (const z of ZONES) {
   buildRangeRibbon(z.start, z.end, subRoadWidth, 0.08, z.colorA, 0, z);
   buildRangeRibbon(z.start, z.end, subRoadWidth, 0.05, z.colorB, 1, z);
+
   if (z.type === 'flyover') {
     for (let i = 0; i < 48; i++) {
       const t = z.start + (z.end - z.start) * (i / 48);
@@ -178,26 +269,17 @@ for (const z of ZONES) {
       }
     }
   } else {
-    const stripMat = new THREE.MeshBasicMaterial({ color: z.lightColor });
-    for (let i = 0; i < 36; i++) {
-      const t = z.start + (z.end - z.start) * (i / 36);
-      for (const sub of [0, 1]) {
-        const f = getFrame(t, sub), c = getBranchCenter(f, sub);
-        const ceiling = new THREE.Mesh(new THREE.BoxGeometry(subRoadWidth + 6, 1.5, 16), tunnelShellMat);
-        ceiling.position.set(c.x, c.y + 13, c.z); ceiling.rotation.y = Math.atan2(f.tangent.x, f.tangent.z); scene.add(ceiling);
-        const lightBar = new THREE.Mesh(new THREE.BoxGeometry(18, 0.45, 2.2), stripMat);
-        lightBar.position.set(c.x, c.y + 12.1, c.z); lightBar.rotation.y = Math.atan2(f.tangent.x, f.tangent.z); scene.add(lightBar);
-        if (i % 6 === 0) { const pt = new THREE.PointLight(z.lightColor, 18, 65); pt.position.set(c.x, c.y + 10.5, c.z); scene.add(pt); }
-      }
-    }
+    buildHemisphereTunnel(z, 0);
+    buildHemisphereTunnel(z, 1);
   }
+
   const bldgColors = [0x243447, 0x35495e, 0x455a64, 0x1e2c3a, 0x3b4d61];
   for (let i = 1; i < 12; i++) {
     const t = z.start + (z.end - z.start) * (i / 12), f = getFrame(t, -1);
     if (getBranchBlend(t, z) < 0.35) continue;
     const h = 85 + ((i * 37) % 120), mat = new THREE.MeshStandardMaterial({ color: bldgColors[i % bldgColors.length], roughness: 0.7 });
     for (const [sub, sign] of [[0, -1], [1, 1]]) {
-      const c = getBranchCenter(f, sub).addScaledVector(f.right, sign * (subRoadWidth / 2 + 52));
+      const c = getBranchCenter(f, sub).addScaledVector(f.right, sign * (subRoadWidth / 2 + 54));
       const b = new THREE.Mesh(new THREE.BoxGeometry(58, h, 56), mat);
       b.position.set(c.x, h / 2, c.z); b.rotation.y = Math.atan2(f.tangent.x, f.tangent.z); scene.add(b);
     }
@@ -210,12 +292,12 @@ function isNearAnyRoad(x, z, minClearance) {
   for (let i = 0; i < trackSamples.length; i += 12) {
     const s = trackSamples[i];
     if (Math.hypot(x - s.point.x, z - s.point.z) < minClearance) return true;
-    if (s.zone) { const f = getFrame(s.progress, -1); if (Math.hypot(x - getBranchCenter(f, 0).x, z - getBranchCenter(f, 0).z) < roadWidth * 0.75 || Math.hypot(x - getBranchCenter(f, 1).x, z - getBranchCenter(f, 1).z) < roadWidth * 0.75) return true; }
+    if (s.zone) { const f = getFrame(s.progress, -1); if (Math.hypot(x - getBranchCenter(f, 0).x, z - getBranchCenter(f, 0).z) < subRoadWidth * 0.72 || Math.hypot(x - getBranchCenter(f, 1).x, z - getBranchCenter(f, 1).z) < subRoadWidth * 0.72) return true; }
   }
   return false;
 }
 for (let i = 0; i < 90; i++) {
-  const f = getFrame(i / 90, -1); if (f.zone?.type === 'tunnel') continue;
+  const f = getFrame(i / 90, -1); if (f.zone) continue;
   for (const side of [-1, 1]) {
     const p = f.point.clone().addScaledVector(f.right, side * (roadWidth / 2 + 5)), lamp = new THREE.Group();
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 16, 6), poleMat); pole.position.y = 8;
@@ -224,25 +306,29 @@ for (let i = 0; i < 90; i++) {
   }
 }
 for (let i = 0; i < 420; i++) {
-  const x = (Math.random() - 0.5) * 2200, z = (Math.random() - 0.5) * 2000; if (isNearAnyRoad(x, z, 62)) continue;
+  const x = (Math.random() - 0.5) * 2200, z = (Math.random() - 0.5) * 2000; if (isNearAnyRoad(x, z, 72)) continue;
   if (i % 3 === 0) { const h = 55 + (i % 4) * 22, b = new THREE.Mesh(new THREE.BoxGeometry(46, h, 46), cityMat); b.position.set(x, h / 2, z); scene.add(b); }
   else if (i % 3 === 1) { const t = new THREE.Group(), tr = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.8, 5, 6), trunkMat); tr.position.y = 2.5; const lv = new THREE.Mesh(new THREE.ConeGeometry(4.2, 10, 7), leafMat); lv.position.y = 8.5; t.add(tr, lv); t.position.set(x, 0, z); scene.add(t); }
   else { const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(3.6, 0), bushMat); bush.position.set(x, 2.2, z); scene.add(bush); }
 }
 
+// Ramps ONLY on flyovers & grass launches (never inside tunnels).
 const ramps = [];
 const rampMat = new THREE.MeshStandardMaterial({ color: 0xe638b8, emissive: 0x8d1577, emissiveIntensity: 0.95, roughness: 0.25, metalness: 0.4, side: THREE.DoubleSide });
 function addBigRamp(progress, subRoad, lateralOffset = 0, launchVy = 38, boostSpeed = 670, customPos = null) {
   const f = getFrame(progress, subRoad), center = customPos ? customPos.clone() : getBranchCenter(f, subRoad).addScaledVector(f.right, lateralOffset);
-  const ramp = new THREE.Mesh(new THREE.BoxGeometry(28, 2.2, 44), rampMat);
+  const ramp = new THREE.Mesh(new THREE.BoxGeometry(30, 2.2, 44), rampMat);
   ramp.position.copy(center).add(new THREE.Vector3(0, 3.6, 0)); ramp.rotation.y = Math.atan2(f.tangent.x, f.tangent.z); ramp.rotateX(-0.34); scene.add(ramp);
   ramps.push({ id: `ramp-${progress}-${subRoad}-${lateralOffset}`, pos: center.clone(), subRoad, launchVy, boostSpeed });
 }
 for (const z of ZONES) {
-  if (z.type === 'flyover') { addBigRamp(z.gapStart - 0.016, 0, 0, 42, 680); addBigRamp(z.gapStart - 0.016, 1, 0, 40, 670); }
-  const f0 = getFrame(z.start + 0.015, -1);
-  addBigRamp(z.start + 0.015, 0, 0, 44, 690, f0.point.clone().addScaledVector(f0.right, -110));
-  addBigRamp(z.start + 0.015, 1, 0, 44, 690, f0.point.clone().addScaledVector(f0.right, 110));
+  if (z.type === 'flyover') {
+    addBigRamp(z.gapStart - 0.016, 0, 0, 42, 680);
+    addBigRamp(z.gapStart - 0.016, 1, 0, 40, 670);
+    const f0 = getFrame(z.start + 0.015, -1);
+    addBigRamp(z.start + 0.015, 0, 0, 44, 690, f0.point.clone().addScaledVector(f0.right, -125));
+    addBigRamp(z.start + 0.015, 1, 0, 44, 690, f0.point.clone().addScaledVector(f0.right, 125));
+  }
 }
 
 function createCar(color) {
@@ -259,48 +345,26 @@ const startFrame = getFrame(0, -1), playerPosition = startFrame.point.clone();
 let playerHeading = Math.atan2(startFrame.tangent.x, startFrame.tangent.z);
 let playerVy = 0, playerProgress = 0, activeSubRoad = -1, speed = 0, rampCooldown = 0, collisionCooldown = 0;
 
-// Nitro & 360° stunt state (0..1000)
 const BASE_MAX_SPEED = 470, MAX_NITRO = 1000;
 let nitro = 0, nitroTimer = 0, nitroMult = 1;
-let spinRemaining = 0, spinSeq = '', airSpinDone = false, rampBonusGranted = false, airborne = false;
+let spinRemaining = 0, spinSeq = '', rampBonusGranted = false, airborne = false, lastSpaceTime = 0;
 
-function addNitro(amount) {
-  nitro = Math.min(MAX_NITRO, nitro + amount);
-}
-
+const addNitro = amt => { nitro = Math.min(MAX_NITRO, nitro + amt); };
 function trigger360Spin() {
   if (spinRemaining > 0.1) return;
   spinRemaining = Math.PI * 2;
-  if (airborne) {
-    airSpinDone = true;
-    addNitro(rampBonusGranted ? 750 : 250);
-  } else {
-    addNitro(250);
-  }
+  addNitro(airborne && rampBonusGranted ? 750 : 250);
 }
-
 function activateNitro() {
-  const now = performance.now();
-  const isDouble = now - lastSpaceTime < 350;
+  const now = performance.now(), isDouble = now - lastSpaceTime < 350;
   lastSpaceTime = now;
-  if (isDouble) {
-    if (nitro >= MAX_NITRO) {
-      nitro = 0;
-      nitroMult = 1.7;
-      nitroTimer = 4.0;
-    }
-  } else {
-    if (nitro > 0) {
-      nitroMult = 1.3;
-      nitroTimer = 8.0;
-    }
-  }
+  if (isDouble) { if (nitro >= MAX_NITRO) { nitro = 0; nitroMult = 1.7; nitroTimer = 4.0; } }
+  else if (nitro > 0) { nitroMult = 1.3; nitroTimer = 8.0; }
 }
-let lastSpaceTime = 0;
 
 const aiColors = [0x1478ff,0xffd21c,0xf1f1f1,0x18b66a,0xff7a18,0x9b59ff,0x00c7b7,0xff4fa3,0xb8c3cc];
 const aiNames = ['Blue Falcon','Yellow Arrow','Silver Storm','Green Viper','Orange Comet','Purple Flash','Teal Rocket','Pink Panther','Titanium'];
-const ai = aiColors.map((color, i) => ({ mesh: createCar(color), progress: -(i + 1) * 0.004, lane: (i % 3 - 1) * 12, subRoad: i % 2, speed: 465, name: aiNames[i] }));
+const ai = aiColors.map((color, i) => ({ mesh: createCar(color), progress: -(i + 1) * 0.004, lane: (i % 3 - 1) * 14, subRoad: i % 2, speed: 465, name: aiNames[i] }));
 ai.forEach(a => scene.add(a.mesh));
 
 // Multiplayer sync
@@ -344,17 +408,14 @@ if (roomFromUrl) { roomInput.value = roomFromUrl; const tryJoin = () => socket?.
 const keys = {};
 let sHoldTime = 0, sTapped = false;
 window.addEventListener('keydown', e => {
-  const k = e.key.toLowerCase();
-  const wasDown = !!keys[k];
-  keys[k] = true;
+  const k = e.key.toLowerCase(), wasDown = !!keys[k]; keys[k] = true;
   if ([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(k)) e.preventDefault();
   if (k === ' ' && !wasDown) activateNitro();
   if (k === 's' && !wasDown) { sHoldTime = 0; sTapped = true; }
   if ((k === 's' || k === 'x') && !wasDown) { spinSeq = (spinSeq + k).slice(-2); if (spinSeq === 'ss') { trigger360Spin(); spinSeq = ''; } }
 });
 window.addEventListener('keyup', e => {
-  const k = e.key.toLowerCase();
-  keys[k] = false;
+  const k = e.key.toLowerCase(); keys[k] = false;
   if (k === 's' && sTapped && sHoldTime < 0.22) addNitro(100);
   if (k === 's') sTapped = false;
 });
@@ -378,25 +439,17 @@ function respawnAtNearestRoadAtZero(surface) {
   playerProgress = Math.round(playerProgress - safeT) + safeT;
   activeSubRoad = surface.subRoad; playerPosition.copy(c); player.position.set(c.x, c.y, c.z);
   playerHeading = Math.atan2(f.tangent.x, f.tangent.z); player.rotation.set(0, playerHeading, 0);
-  playerVy = 0; speed = 0; nitroTimer = 0; spinRemaining = 0; airSpinDone = false; rampBonusGranted = false; airborne = false;
+  playerVy = 0; speed = 0; nitroTimer = 0; spinRemaining = 0; rampBonusGranted = false; airborne = false;
 }
 
 function updatePlayer(dt) {
   if (collisionCooldown > 0) collisionCooldown -= dt;
   if (rampCooldown > 0) rampCooldown -= dt;
   if (keys.s || keys.arrowdown) sHoldTime += dt;
-
-  // Single-S steady recharge: 100/1000 per second when holding S gently or tapping.
   if (keys.s && !keys.w && nitroTimer <= 0) addNitro(100 * dt);
 
   let maxSpeed = BASE_MAX_SPEED;
-  if (nitroTimer > 0) {
-    nitroTimer = Math.max(0, nitroTimer - dt);
-    maxSpeed = BASE_MAX_SPEED * nitroMult;
-    speed = Math.max(speed, maxSpeed * 0.92);
-    if (nitroTimer === 0) nitroMult = 1;
-  }
-
+  if (nitroTimer > 0) { nitroTimer = Math.max(0, nitroTimer - dt); maxSpeed = BASE_MAX_SPEED * nitroMult; speed = Math.max(speed, maxSpeed * 0.92); if (nitroTimer === 0) nitroMult = 1; }
   if (keys.w || keys.arrowup) speed += 285 * dt; else speed -= 10 * dt;
   if ((keys.s || keys.arrowdown) && nitroTimer <= 0) speed -= 220 * dt;
   speed = THREE.MathUtils.clamp(speed, 0, maxSpeed);
@@ -429,21 +482,17 @@ function updatePlayer(dt) {
     }
   }
 
-  const supported = !surface.inGap && surface.dist <= surface.halfW && player.position.y <= surface.y + 4.5 && playerVy <= 2.5;
-  if (supported) {
-    player.position.y = surface.y; playerVy = 0; airborne = false; rampBonusGranted = false; airSpinDone = false;
-  } else {
+  const inTunnel = surface.zone?.type === 'tunnel';
+  const supported = !surface.inGap && surface.dist <= surface.halfW && (inTunnel || player.position.y <= surface.y + 4.5) && playerVy <= 2.5;
+  if (supported) { player.position.y = surface.y; playerVy = 0; airborne = false; rampBonusGranted = false; }
+  else {
     airborne = true;
     playerVy -= 28 * dt; player.position.y += playerVy * dt;
-    if (player.position.y <= (surface.inGap ? 0.1 : Math.min(0.1, surface.y - 6)) && playerVy < 0) { respawnAtNearestRoadAtZero(surface); return; }
+    if (!inTunnel && player.position.y <= (surface.inGap ? 0.1 : Math.min(0.1, surface.y - 6)) && playerVy < 0) { respawnAtNearestRoadAtZero(surface); return; }
   }
 
   let spinYaw = 0;
-  if (spinRemaining > 0) {
-    const step = Math.min(spinRemaining, Math.PI * 5.2 * dt);
-    spinRemaining -= step;
-    spinYaw = (Math.PI * 2) - spinRemaining;
-  }
+  if (spinRemaining > 0) { const step = Math.min(spinRemaining, Math.PI * 5.2 * dt); spinRemaining -= step; spinYaw = (Math.PI * 2) - spinRemaining; }
   player.position.x = playerPosition.x; player.position.z = playerPosition.z;
   player.rotation.set(playerVy > 2 ? -0.18 : (playerVy < -6 ? 0.14 : 0), playerHeading + spinYaw, -turn * 0.045 * (speed / 100));
   playerProgress += distance / trackLength;
