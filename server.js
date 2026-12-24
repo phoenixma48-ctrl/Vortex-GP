@@ -21,6 +21,7 @@ const io = new Server(httpServer, {
 
 const PORT = process.env.PORT || 3000;
 const rooms = new Map();
+const reconnectTimers = new Map();
 
 const MAPS = [
   'grand-prix',
@@ -214,7 +215,9 @@ io.on('connection', socket => {
   console.log('Player connected:', socket.id);
 
   // CREATE ROOM
-  socket.on('create-room', callback => {
+  socket.on('create-room', (payload, callback) => {
+    if (typeof payload === 'function') { callback = payload; payload = {}; }
+    socket.data.clientId = String(payload?.clientId || socket.id).slice(0,100);
     leaveRoom(socket);
 
     const code = makeCode();
@@ -223,6 +226,7 @@ io.on('connection', socket => {
 
     players.set(socket.id, {
       name: 'HOST',
+      clientId: socket.data.clientId,
       state: null
     });
 
@@ -252,7 +256,8 @@ io.on('connection', socket => {
 
   // JOIN ROOM
   socket.on('join-room', (rawCode, callback) => {
-    const code = String(rawCode || '')
+    const clientId = String(rawCode?.clientId || socket.id).slice(0,100);
+    const code = String(rawCode?.code || rawCode || '')
       .toLowerCase()
       .trim()
       .replace(/[^a-z-]/g, '');
@@ -269,6 +274,17 @@ io.on('connection', socket => {
       return;
     }
 
+    const oldId = [...room.players.entries()].find(([id,p]) => p.clientId === clientId)?.[0];
+    if (oldId) {
+      clearTimeout(reconnectTimers.get(oldId)); reconnectTimers.delete(oldId);
+      const old = room.players.get(oldId); room.players.delete(oldId);
+      if (room.host === oldId) room.host = socket.id;
+      room.players.set(socket.id, {...old, state:null});
+      socket.data.clientId=clientId; socket.data.room=code; socket.join(code);
+      if (typeof callback === 'function') callback({ok:true,...roomSummary(code)});
+      io.to(code).emit('room-update',roomSummary(code));
+      return;
+    }
     if (room.players.size >= 8) {
       if (typeof callback === 'function') {
         callback({
@@ -283,6 +299,7 @@ io.on('connection', socket => {
 
     room.players.set(socket.id, {
       name: 'RACER',
+      clientId,
       state: null
     });
 
@@ -478,7 +495,16 @@ io.on('connection', socket => {
   });
 
   socket.on('disconnect', () => {
-    leaveRoom(socket);
+    const code=socket.data.room;
+    if(!code) return;
+    reconnectTimers.set(socket.id,setTimeout(()=>{reconnectTimers.delete(socket.id);leaveRoom(socket);},15000));
+  });
+  socket.on('return-lobby', () => {
+    const code=socket.data.room, room=rooms.get(code);
+    if(!room || room.host!==socket.id) return;
+    room.started=false; room.aiState=[];
+    for(const p of room.players.values()) p.state=null;
+    io.to(code).emit('race-reset'); io.to(code).emit('room-update',roomSummary(code));
   });
 });
 
