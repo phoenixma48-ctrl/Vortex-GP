@@ -120,25 +120,30 @@ const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 46
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
-renderer.shadowMap.enabled = false;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 1.0;
 document.body.appendChild(renderer.domElement);
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x477044, 2));
-const sun = new THREE.DirectionalLight(0xffffff, 2);
+scene.add(new THREE.HemisphereLight(0xe1efff, 0x53634b, 1.65));
+const sun = new THREE.DirectionalLight(0xfff1d9, 2.1);
 sun.position.set(-280, 340, 180);
 sun.castShadow = true;
 scene.add(sun);
+sun.shadow.mapSize.set(1024,1024);
+sun.shadow.camera.left=-130; sun.shadow.camera.right=130; sun.shadow.camera.top=130; sun.shadow.camera.bottom=-130; sun.shadow.camera.near=1; sun.shadow.camera.far=850; sun.shadow.camera.updateProjectionMatrix(); sun.shadow.bias=-0.0004;
 
 const mapNames=['grand-prix','neon-sprint','canyon-run'];
 const mapIndex=Math.max(0,mapNames.indexOf(new URLSearchParams(location.search).get('map')));
-const trackPoints = [
-  [-420,0,220],[-270,0,245],[-110,0,255],[60,0,240],[230,0,220],[380,0,175],
-  [495,0,90],[540,0,-30],[520,0,-165],[435,0,-275],[305,0,-355],[155,0,-380],
-  [10,0,-335],[-115,0,-275],[-245,0,-310],[-385,0,-275],[-505,0,-185],[-565,0,-55],[-545,0,95]
-].map(p => new THREE.Vector3(p[0] * 2.1 * (mapIndex===2?0.78:1), p[1], p[2] * 2.1 * (mapIndex===1?1.35:1) + (mapIndex===1?Math.sin(p[0]/180)*110:0)));
+// Each circuit has its own layout, rather than a stretched copy.
+const layouts = [
+[[-420,220],[-270,245],[-110,255],[60,240],[230,220],[380,175],[495,90],[540,-30],[520,-165],[435,-275],[305,-355],[155,-380],[10,-335],[-115,-275],[-245,-310],[-385,-275],[-505,-185],[-565,-55],[-545,95]],
+[[-460,180],[-290,220],[-100,220],[90,220],[260,220],[410,160],[460,20],[380,-80],[460,-220],[350,-350],[170,-390],[30,-300],[-100,-350],[-240,-420],[-420,-370],[-500,-230],[-380,-100],[-490,20],[-550,110]],
+[[-430,250],[-250,270],[-70,270],[120,260],[290,220],[440,130],[510,-10],[460,-160],[340,-240],[220,-220],[110,-340],[-40,-420],[-190,-380],[-270,-250],[-410,-300],[-550,-190],[-590,-40],[-510,90],[-550,170]]
+];
+const trackPoints = layouts[mapIndex].map(([x,z]) => new THREE.Vector3(x*2.1,0,z*2.1));
 
 const curve = new THREE.CatmullRomCurve3(trackPoints, true, 'catmullrom', 0.16);
 const trackLength = curve.getLength();
@@ -152,7 +157,7 @@ const ZONES = [
 ];
 
 const getZone = t => ZONES.find(z => { const w = ((t % 1) + 1) % 1; return w >= z.start && w <= z.end; }) || null;
-const isGapAt = (t, z) => { if (!z || z.type !== 'flyover') return false; const w = ((t % 1) + 1) % 1; return w >= z.gapStart && w <= z.gapEnd; };
+const isGapAt = (t, z) => { if (!z || z.type !== 'flyover' || z.style === 'arch') return false; const w = ((t % 1) + 1) % 1; return w >= z.gapStart && w <= z.gapEnd; };
 const getBranchBlend = (t, z) => !z ? 0 : THREE.MathUtils.smoothstep(Math.min(((t - z.start) / (z.end - z.start)) / 0.18, (1 - (t - z.start) / (z.end - z.start)) / 0.18, 1), 0, 1);
 
 function getFrame(progress, subRoad = -1) {
@@ -196,6 +201,11 @@ const groundMat = new THREE.MeshStandardMaterial({ color: 0x2f7d38, roughness: 0
 const baseGround = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), groundMat);
 baseGround.rotation.x = -Math.PI / 2; baseGround.position.y = -26; baseGround.receiveShadow = true; scene.add(baseGround);
 
+// V19: deterministic, locally generated asphalt grain; no external assets.
+const asphaltCanvas=document.createElement('canvas'); asphaltCanvas.width=256; asphaltCanvas.height=256;
+const asphaltCtx=asphaltCanvas.getContext('2d'); const pixels=asphaltCtx.createImageData(256,256);
+let grainSeed=1729; for(let i=0;i<pixels.data.length;i+=4){grainSeed=(Math.imul(grainSeed,1664525)+1013904223)>>>0; const v=205+(grainSeed>>>27); pixels.data[i]=v;pixels.data[i+1]=v;pixels.data[i+2]=v;pixels.data[i+3]=255;}
+asphaltCtx.putImageData(pixels,0,0); const asphaltTex=new THREE.CanvasTexture(asphaltCanvas); asphaltTex.wrapS=asphaltTex.wrapT=THREE.RepeatWrapping; asphaltTex.colorSpace=THREE.SRGBColorSpace; asphaltTex.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
 const borderMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
 function addStripRibbon(L, R, color, yLift) {
   const pos = [], idx = [];
@@ -205,8 +215,10 @@ function addStripRibbon(L, R, color, yLift) {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const uv=[]; let distance=0; for(let i=0;i<L.length;i++){if(i) distance+=L[i].distanceTo(L[i-1]); uv.push(0,distance/35,L[i].distanceTo(R[i])/35,distance/35);}
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
   g.setIndex(idx); g.computeVertexNormals();
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.85, side: THREE.DoubleSide }));
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, map:asphaltTex, roughness: 0.88, side: THREE.DoubleSide }));
   m.receiveShadow = true; scene.add(m);
 }
 function addWhiteMarkings(centers, rights, width, yLift) {
@@ -369,7 +381,7 @@ for (const z of ZONES) {
     buildHemisphereTunnel(z, 1);
   }
   const bldgColors = [0x243447, 0x35495e, 0x455a64, 0x1e2c3a, 0x3b4d61];
-  for (let i = 1; i < 12; i++) {
+  for (let i = 1; i < (mapIndex === 0 ? 12 : 1); i++) {
     const t = z.start + (z.end - z.start) * (i / 12), f = getFrame(t, -1);
     if (getBranchBlend(t, z) < 0.35) continue;
     const h = 85 + ((i * 37) % 120), mat = new THREE.MeshStandardMaterial({ color: bldgColors[i % bldgColors.length], roughness: 0.7 });
@@ -405,11 +417,107 @@ for (let i = 0; i < 90; i++) {
     lamp.add(pole, head); lamp.position.set(p.x, p.y, p.z); lamp.rotation.y = Math.atan2(f.tangent.x, f.tangent.z); scene.add(lamp);
   }
 }
-for (let i = 0; i < 420; i++) {
+for (let i = 0; i < (mapIndex === 0 ? 420 : 0); i++) {
   const x = (Math.random() - 0.5) * 2200, z = (Math.random() - 0.5) * 2000; if (isNearAnyRoad(x, z, 115)) continue;
   if (i % 3 === 0) { const h = 55 + (i % 4) * 22, b = new THREE.Mesh(new THREE.BoxGeometry(46, h, 46), cityMat); b.position.set(x, h / 2, z); scene.add(b); }
   else if (i % 3 === 1) { const t = new THREE.Group(), tr = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.8, 5, 6), trunkMat); tr.position.y = 2.5; const lv = new THREE.Mesh(new THREE.ConeGeometry(4.2, 10, 7), leafMat); lv.position.y = 8.5; t.add(tr, lv); t.position.set(x, 0, z); scene.add(t); }
   else { const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(3.6, 0), bushMat); bush.position.set(x, 2.2, z); scene.add(bush); }
+}
+
+// Circuit-specific scenery, kept clear of the driving surface.
+if (mapIndex !== 0) {
+  const mountain = mapIndex === 1;
+  groundMat.color.setHex(mountain ? 0x657d52 : 0x4e947f);
+  scene.background.setHex(mountain ? 0xa6c8df : 0x80d6ed);
+  scene.fog.color.copy(scene.background);
+  const rock = new THREE.MeshStandardMaterial({color:0x69747b,flatShading:true});
+  const snow = new THREE.MeshStandardMaterial({color:0xe4eef1,flatShading:true});
+  const sand = new THREE.MeshStandardMaterial({color:0xd9ba79});
+  const water = new THREE.MeshStandardMaterial({color:0x1687a8,roughness:0.35});
+  const palm = new THREE.MeshStandardMaterial({color:0x338c58});
+  // Deterministic placement keeps scenery identical for all players.
+  for (let i=0;i<100;i++) {
+    const x=Math.sin(i*127.1+2)*1550, z=Math.cos(i*73.7+1)*1350;
+    if(isNearAnyRoad(x,z,170)) continue;
+    if(mountain){
+      const h=100+(i*47%180), r=55+(i*31%75);
+      const m=new THREE.Mesh(new THREE.ConeGeometry(r,h,5),rock);
+      m.position.set(x,h/2-5,z); scene.add(m);
+      const cap=new THREE.Mesh(new THREE.ConeGeometry(r*.34,h*.34,5),snow);
+      cap.position.set(x,h*.83-5,z);scene.add(cap);
+    } else {
+      const beach=new THREE.Mesh(new THREE.CircleGeometry(75,20),sand);
+      beach.rotation.x=-Math.PI/2;beach.position.set(x,0.1,z);scene.add(beach);
+      const trunk=new THREE.Mesh(new THREE.CylinderGeometry(1,1.7,17,7),trunkMat);
+      trunk.position.set(x,8.5,z);scene.add(trunk);
+      const leaves=new THREE.Mesh(new THREE.DodecahedronGeometry(10,0),palm);
+      leaves.scale.y=.35;leaves.position.set(x,17,z);scene.add(leaves);
+    }
+  }
+  if(!mountain){
+    // Ocean outside the circuit's raised terrain.
+    baseGround.material=water;
+  }
+}
+
+// V21: lightweight, deterministic environmental detail. Instancing limits draw calls.
+// All decorative objects are outside the road and pit/finish clearance.
+{
+ const palettes=[
+  {sky:0x9cc8e8,ground:0x487b49,accent:0x66b8e8},
+  {sky:0xb4d2e4,ground:0x647c60,accent:0xcbdde5},
+  {sky:0x83d6ed,ground:0xd3bc82,accent:0x34b5c8}
+ ];
+ const p=palettes[mapIndex]; scene.background.setHex(p.sky);scene.fog.color.setHex(p.sky);
+ groundMat.color.setHex(p.ground);
+ const box=new THREE.BoxGeometry(1,1,1), cone=new THREE.ConeGeometry(1,1,7), cyl=new THREE.CylinderGeometry(1,1,1,8);
+ const mat=(color,extra={})=>new THREE.MeshStandardMaterial({color,roughness:.75,...extra});
+ const concrete=mat(0x8895a1), glass=mat(0x416c88,{metalness:.45,roughness:.25}), trim=mat(0xd5e0e5),
+  dark=mat(0x354350), stone=mat(0x68777a,{flatShading:true}), snow=mat(0xe6f0f3),
+  green=mat(0x3d7946), bark=mat(0x795338), sand=mat(0xdac18b), teal=mat(0x268f9c,{roughness:.3}),
+  glow=mat(p.accent,{emissive:p.accent,emissiveIntensity:.22});
+ const batches=new Map(); const dummy=new THREE.Object3D();
+ function put(g,m,x,y,z,sx,sy,sz,rot=0){
+  const key=g.uuid+m.uuid; if(!batches.has(key))batches.set(key,{g,m,matrices:[]});
+  dummy.position.set(x,y,z);dummy.rotation.set(0,rot,0);dummy.scale.set(sx,sy,sz);dummy.updateMatrix();batches.get(key).matrices.push(dummy.matrix.clone());
+ }
+ let seed=2091+mapIndex*123; const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+ // Roadside landmarks, set well back from the racing surface.
+ for(let i=0;i<145;i++){
+  const x=(rnd()-.5)*3300,z=(rnd()-.5)*2800;
+  if(isNearAnyRoad(x,z,235))continue;
+  const r=rnd()*Math.PI*2;
+  if(mapIndex===0){
+   const h=55+rnd()*145,w=24+rnd()*24;
+   put(box,concrete,x,h/2-1,z,w,h,w,r);
+   put(box,glass,x,h*.53,z,w+1,h*.77,w+1,r);
+   put(box,trim,x,h-1,z,w+3,3,w+3,r);
+   put(box,dark,x,h+5,z,w*.55,9,w*.55,r);
+   for(let j=1;j<5;j++)put(box,trim,x,h*j/5,z,w+1.6,1.1,w+1.6,r);
+  }else if(mapIndex===1){
+   const h=90+rnd()*150,rad=42+rnd()*45;
+   put(cone,stone,x,h/2-2,z,rad,h,rad,r);
+   put(cone,snow,x,h*.82-2,z,rad*.36,h*.36,rad*.36,r);
+   for(let j=0;j<3;j++){const a=r+j*2.1,xx=x+Math.cos(a)*rad*.7,zz=z+Math.sin(a)*rad*.7;
+    if(!isNearAnyRoad(xx,zz,100))put(cone,green,xx,10,zz,9,25,9,r);}
+  }else{
+   put(cyl,sand,x,-.3,z,40,1,40,r);
+   put(cyl,bark,x,7,z,1.2,15,1.2,r);
+   for(let j=0;j<6;j++){const a=r+j*Math.PI/3;put(box,green,x+Math.cos(a)*4,15,z+Math.sin(a)*4,9,1.1,2,-a);}
+   put(cyl,trim,x+18,0,z+12,5,2,5,r);
+  }
+ }
+ // Trackside distance boards and barrier posts: same geometry on every map.
+ for(let i=1;i<80;i++){
+  const f=getFrame(i/80,-1);if(f.zone||isNearFinishLine(f.point.x,f.point.z))continue;
+  const a=Math.atan2(f.tangent.x,f.tangent.z);
+  for(const side of [-1,1]){
+   const v=f.point.clone().addScaledVector(f.right,side*(roadWidth/2+10));
+   put(box,dark,v.x,1.5,v.z,1.1,3,1.1,a);
+   if(i%4===0){put(box,trim,v.x,5,v.z,7,4,1,a);put(box,glow,v.x,5,v.z,5,2.5,1.1,a);}
+  }
+ }
+ for(const b of batches.values()){const mesh=new THREE.InstancedMesh(b.g,b.m,b.matrices.length);b.matrices.forEach((m,i)=>mesh.setMatrixAt(i,m));mesh.instanceMatrix.needsUpdate=true;mesh.receiveShadow=true;scene.add(mesh);}
 }
 
 const ramps = [];
@@ -421,7 +529,7 @@ function addBigRamp(progress, subRoad, lateralOffset = 0, launchVy = 48, boostSp
   ramps.push({ id: `ramp-${progress}-${subRoad}-${lateralOffset}`, pos: center.clone(), subRoad, launchVy, boostSpeed });
 }
 for (const z of ZONES) {
-  if (z.type === 'flyover') {
+  if (z.type === 'flyover' && z.style !== 'arch') {
     addBigRamp(z.gapStart - 0.014, 0, 0, 50, 710);
     addBigRamp(z.gapStart - 0.014, 1, 0, 48, 700);
   }
@@ -460,26 +568,44 @@ const v15_tailMat = new THREE.MeshStandardMaterial({color:0xe82735,emissive:0xb5
 const v15_detailBox = (car, x,y,z, sx,sy,sz, mat) => {
   const m=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat); m.position.set(x,y,z); car.add(m); return m;
 };
+// V20: tapered, faceted bodywork. Shared geometry keeps the grid lightweight.
+function hullGeometry(rings) {
+  const vertices=[], indices=[];
+  for(const [z,w,b,t] of rings) vertices.push(-w,b,z, w,b,z, w,t,z, -w,t,z);
+  for(let i=0;i<rings.length-1;i++) for(let j=0;j<4;j++){
+    const a=i*4+j,b=i*4+(j+1)%4,c=(i+1)*4+j,d=(i+1)*4+(j+1)%4;
+    indices.push(a,b,c,b,d,c);
+  }
+  indices.push(0,2,1,0,3,2); const k=(rings.length-1)*4;
+  indices.push(k,k+1,k+2,k,k+2,k+3);
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));g.setIndex(indices);
+  const flat=g.toNonIndexed();flat.computeVertexNormals();return flat;
+}
+const v20_body=hullGeometry([[-2.25,.92,.55,1.12],[-1.45,1.1,.52,1.27],[.65,1.1,.52,1.20],[1.65,.94,.53,1.03],[2.25,.78,.57,.92]]);
+const v20_cabin=hullGeometry([[-1.12,.76,1.19,1.37],[-.65,.74,1.2,1.88],[.25,.72,1.19,1.88],[.93,.78,1.17,1.29]]);
 function createCar(color) {
-  const car = new THREE.Group();
-  const paint=new THREE.MeshStandardMaterial({color,metalness:0.38,roughness:0.28});
-  const body = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.7, 4.5), paint);
-  body.position.y = 0.85; body.castShadow = true; car.add(body);
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.7, 2), v15_glassMat);
-  cabin.position.set(0, 1.5, -0.15); car.add(cabin);
-  v15_detailBox(car,0,1.87,-0.15,1.63,0.09,1.95,paint);
-  v15_detailBox(car,0,0.52,0,2.27,0.15,4.55,v15_trimMat);
+  const car=new THREE.Group();
+  const paint=new THREE.MeshStandardMaterial({color,metalness:.45,roughness:.25,side:THREE.DoubleSide});
+  const body=new THREE.Mesh(v20_body,paint);body.castShadow=true;car.add(body);
+  const cabin=new THREE.Mesh(v20_cabin,v15_glassMat);cabin.castShadow=true;car.add(cabin);
+  v15_detailBox(car,0,1.89,-.2,1.42,.06,.9,paint);
+  v15_detailBox(car,0,.51,0,2.25,.12,4.5,v15_trimMat);
   for(const side of [-1,1]) {
     for(const z of [-1.43,1.43]) {
-      const wheel=new THREE.Mesh(v15_tyreGeo,v15_rubberMat); wheel.rotation.z=Math.PI/2; wheel.position.set(side*1.08,0.49,z); car.add(wheel);
-      const hub=new THREE.Mesh(v15_hubGeo,v15_alloyMat); hub.rotation.z=Math.PI/2; hub.position.copy(wheel.position); car.add(hub);
+      const wheel=new THREE.Mesh(v15_tyreGeo,v15_rubberMat);wheel.rotation.z=Math.PI/2;wheel.position.set(side*1.08,.49,z);wheel.castShadow=true;car.add(wheel);
+      const hub=new THREE.Mesh(v15_hubGeo,v15_alloyMat);hub.rotation.z=Math.PI/2;hub.position.copy(wheel.position);car.add(hub);
     }
-    v15_detailBox(car,side*0.75,0.98,2.27,0.48,0.22,0.08,v15_lampMat);
-    v15_detailBox(car,side*0.75,0.98,-2.27,0.48,0.20,0.08,v15_tailMat);
-    v15_detailBox(car,side*0.83,1.51,-0.15,0.08,0.64,0.11,v15_trimMat);
+    v15_detailBox(car,side*.57,.91,2.23,.39,.15,.08,v15_lampMat);
+    v15_detailBox(car,side*.68,.99,-2.25,.38,.16,.08,v15_tailMat);
+    v15_detailBox(car,side*.76,1.52,-.22,.06,.55,.10,v15_trimMat);
+    v15_detailBox(car,side*.72,1.4,.62,.32,.13,.28,paint);
+    v15_detailBox(car,side*1.10,.79,0,.035,.09,2.1,v15_alloyMat);
+    v15_detailBox(car,side*.72,1.36,-1.95,.12,.40,.14,v15_trimMat);
+    v15_detailBox(car,side*1.02,1.52,-1.95,.08,.27,.48,paint);
   }
-  v15_detailBox(car,0,0.72,2.28,0.82,0.17,0.07,v15_trimMat);
-  v15_detailBox(car,0,1.25,-2.02,2.12,0.12,0.32,v15_trimMat);
+  v15_detailBox(car,0,.68,2.25,.9,.13,.08,v15_trimMat);
+  v15_detailBox(car,0,1.55,-1.95,2.1,.10,.48,paint);
+  for(const x of [-.65,0,.65])v15_detailBox(car,x,.46,-2.1,.06,.18,.5,v15_trimMat);
   return car;
 }
 
@@ -1012,7 +1138,7 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.10);
   if (countdownActive) { if(multiplayerReady&&activeRaceId)countdownTime=(networkRaceStart-(Date.now()+serverClockOffset))/1000;else countdownTime -= dt; const el = document.getElementById('countdown'); if (countdownTime > 2.5) el.textContent = '3'; else if (countdownTime > 1.5) el.textContent = '2'; else if (countdownTime > 0.5) el.textContent = '1'; else if (countdownTime > 0) el.textContent = 'GO!'; else { el.style.display = 'none'; countdownActive = false; raceStarted = true; } }
   if (raceStarted && !finished) { raceTime = multiplayerReady&&activeRaceId?Math.max(0,(Date.now()+serverClockOffset-networkRaceStart)/1000):raceTime+dt; updatePlayer(dt); updateAI(dt); updateSparks(dt); updateHUD(); if (completedPlayerLaps >= totalLaps) finishRace(); } else if(finished && (careerPending || (multiplayerReady && multiplayerHost))){const frozen=raceTime; simulationTime=Math.max(simulationTime,raceTime)+dt; raceTime=multiplayerReady&&activeRaceId?Math.max(0,(Date.now()+serverClockOffset-networkRaceStart)/1000):simulationTime;updateAI(dt);raceTime=frozen;if(careerPending){careerWait+=dt;settleCareer();}}
-  if(!raceStarted){previewCar.rotation.y+=dt*0.45;if(previewRenderer)previewRenderer.render(previewScene,previewCamera);} sendMyNetworkState(dt); updateRemotePlayers(dt); if(document.body.classList.contains('game-active')){ updateCamera(dt); renderer.render(scene, camera); }
+  if(!raceStarted){previewCar.rotation.y+=dt*0.45;if(previewRenderer)previewRenderer.render(previewScene,previewCamera);} sendMyNetworkState(dt); updateRemotePlayers(dt); if(document.body.classList.contains('game-active')){ updateCamera(dt); const sp=player.position; sun.position.set(sp.x-280,sp.y+340,sp.z+180); sun.target.position.set(sp.x,sp.y,sp.z); if(!sun.target.parent) scene.add(sun.target); renderer.render(scene, camera); }
 }
 ai.forEach(a => placeAICar(a.mesh, a.progress, a.lane, a.subRoad));
 player.position.copy(startFrame.point); player.rotation.y = playerHeading;
