@@ -32,6 +32,19 @@ body>canvas{position:fixed;inset:0;width:100vw;height:100vh;z-index:0}
 #carPreview{display:flex;justify-content:center;align-items:center;height:120px}
 #carPreview canvas{max-width:100%;height:120px}
 #hud,#mapBox{position:fixed}#help{z-index:3}#countdown{z-index:10}
+
+/* Keep race overlays out of the lobby and constrain the HUD to the viewport. */
+body:has(#centerMessage[style*="display: flex"]) #hud,
+body:has(#centerMessage[style*="display: flex"]) #mapBox,
+body:has(#centerMessage[style*="display: flex"]) #help { visibility:hidden }
+body:not(.game-active) #hud,body:not(.game-active) #mapBox,body:not(.game-active) #help {visibility:hidden}
+#hud{left:12px;right:12px;max-width:calc(100vw - 24px);justify-content:space-between}
+#hud .panel{min-width:0;flex:0 1 auto}
+#lobby [hidden]{display:none!important}
+#carPreview{min-height:120px;overflow:hidden}
+#carPreview canvas{width:300px;max-width:100%;height:120px}
+#centerMessage{background:rgba(3,10,22,.92)}
+@media(max-width:650px){#hud{gap:4px;left:4px;right:4px;max-width:calc(100vw - 8px)}#nitroWrap{width:75px}#mapBox{top:110px}#help{white-space:normal;width:90%}}
 </style>
 </head>
 <body>
@@ -57,8 +70,16 @@ body>canvas{position:fixed;inset:0;width:100vw;height:100vh;z-index:0}
 </div></div>
 <div id="help">W: ACCEL | SINGLE S: CHARGE NITRO | A/D: STEER | SS: 360° | SPACE: 1x NITRO | 2x SPACE (FULL): OVERDRIVE</div>
 
+<script>
+window.addEventListener('error', function(e){
+ if(document.body.classList.contains('game-active')) return;
+ const el=document.getElementById('lobbyStatus');
+ if(el && (e.target?.tagName==='SCRIPT' || e.message)) el.textContent='Game failed to load. Refresh or check the server deployment.';
+},true);
+window.addEventListener('unhandledrejection',function(){const el=document.getElementById('lobbyStatus');if(el&&!document.body.classList.contains('game-active'))el.textContent='Game failed to load. Check the server deployment.';});
+</script>
 <script type="module">
-import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+const THREE = await import('/vendor/three/three.module.js');
 
 const $=id=>document.getElementById(id);
 $('fullScreenBtn').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();}catch(e){$('lobbyStatus').textContent='Fullscreen unavailable in this browser.';}};
@@ -446,7 +467,7 @@ let mode=['career','friends','multi'].includes(new URLSearchParams(location.sear
 const carNames=['Crimson','Blue Falcon','Gold Arrow','Silver Storm','Green Viper','Orange Comet','Purple Flash','Teal Rocket','Pink Panther','Titanium'];
 const carPalette=[0xe51d32,...aiColors,0x566477];
 const previewScene=new THREE.Scene(), previewCamera=new THREE.PerspectiveCamera(40,2.5,0.1,100);
-const previewRenderer=new THREE.WebGLRenderer({antialias:true,alpha:true});previewRenderer.setSize(300,120);$('carPreview').appendChild(previewRenderer.domElement);
+let previewRenderer=null;try{previewRenderer=new THREE.WebGLRenderer({antialias:true,alpha:true});previewRenderer.setSize(300,120);$('carPreview').appendChild(previewRenderer.domElement);}catch(e){$('carPreview').textContent='Car preview unavailable';}
 previewScene.add(new THREE.HemisphereLight(0xffffff,0x526477,2.5));const pl=new THREE.DirectionalLight(0xffffff,2);pl.position.set(4,8,5);previewScene.add(pl);
 const previewCar=createCar(carPalette[0]);previewScene.add(previewCar);previewCamera.position.set(6,4,8);previewCamera.lookAt(0,1,0);
 
@@ -515,7 +536,7 @@ socket.on('player-state',upsertRemote);
 socket.on('player-finished',d=>{if(d.raceId!==activeRaceId)return;const r=remotePlayers.get(d.id);if(r){r.finishTime=d.time;r.progress=totalLaps;}});
 socket.on('ai-state',list=>applyAI(list));
 socket.on('race-start',beginOnlineRace);
-socket.on('race-complete',d=>{if(d.raceId!==activeRaceId)return;onlineFinished=false;activeRaceId=null;showLobby();$('lobbyStatus').textContent='Race complete • host can start the next race';});
+socket.on('race-complete',d=>{if(d.raceId!==activeRaceId)return;onlineFinished=false;activeRaceId=null;raceStarted=false;countdownActive=false;showLobby();$('lobbyStatus').textContent='Race complete • host can start the next race';});
 socket.on('session-replaced',()=>{multiplayerReady=false;multiplayerHost=false;multiplayerRoom='';activeRaceId=null;resetRace();showLobby();setMultiStatus('Session opened in another tab');});
 socket.on('race-reset',()=>{activeRaceId=null;onlineFinished=false;resetRace();showLobby();});
 } // socket available
@@ -654,7 +675,7 @@ function updatePlayerPit(dt){
  const p=playerPit, oldStage=p.stage, result=advancePit(p,dt,localPitSlot);
  if(p.serviced)playerTyres=1;
  const c=pitBay(result.t,localPitSlot),f=getFrame(result.t,-1);
- if(p.stage==='entry')c.addScaledVector(f.right,(p.offset||0)*(1-pitSmooth((result.t-PIT.entry)/0.009));
+ if(p.stage==='entry')c.addScaledVector(f.right,(p.offset||0)*(1-pitSmooth((result.t-PIT.entry)/0.009)));
  playerPosition.copy(c);player.position.copy(c);playerHeading=Math.atan2(f.tangent.x,f.tangent.z);player.rotation.set(0,playerHeading,0);
  speed=p.stage==='service'?0:PIT.limit;playerProgress=p.lap+result.t;lastTrackProgress=result.t;
  if(result.done){playerPit=null;pitNotice('');speed=PIT.limit;}
@@ -686,7 +707,9 @@ function updatePlayer(dt) {
 
   if (collisionCooldown <= 0) {
     for (const opp of [...ai,...remotePlayers.values()]) {
-      if (Math.abs(player.position.y - opp.mesh.position.y) < 3 && Math.hypot(playerPosition.x - opp.mesh.position.x, playerPosition.z - opp.mesh.position.z) < 5.6) { speed = Math.max(60, speed - 105); collisionCooldown = 1.1; break; }
+      if (opp.pit || opp.target?.pitting || playerPit) continue;
+      if (Number.isFinite(opp.finishTime)) continue;
+      if (Math.abs(player.position.y - opp.mesh.position.y) < 3 && Math.hypot(playerPosition.x - opp.mesh.position.x, playerPosition.z - opp.mesh.position.z) < 5.6) { speed = Math.max(0, speed - 105); collisionCooldown = 1.1; break; }
     }
   }
   const surface = getRoadSurfaceAt(playerPosition, player.position.y, activeSubRoad);
@@ -775,13 +798,13 @@ function updateAI(dt){if(multiplayerReady&&!multiplayerHost){for(const a of ai){
  if(a.finishTime!==null && a.finishTime!==undefined)continue;
  if(a.pit){const p=a.pit,slot=10+ai.indexOf(a),result=advancePit(p,dt,slot);
  if(p.serviced)a.tyres=1;
- a.progress=p.lap+result.t;const c=pitBay(result.t,slot),f=getFrame(result.t,-1);if(p.stage==='entry')c.addScaledVector(f.right,(p.offset||0)*(1-pitSmooth((result.t-PIT.entry)/0.009));a.mesh.position.copy(c);a.mesh.rotation.y=Math.atan2(f.tangent.x,f.tangent.z);
+ a.progress=p.lap+result.t;const c=pitBay(result.t,slot),f=getFrame(result.t,-1);if(p.stage==='entry')c.addScaledVector(f.right,(p.offset||0)*(1-pitSmooth((result.t-PIT.entry)/0.009)));a.mesh.position.copy(c);a.mesh.rotation.y=Math.atan2(f.tangent.x,f.tangent.z);
  if(result.done)a.pit=null;continue;
  }
  const old=a.progress, next=old+(a.speed/3.6)*tyreFactor(old,a.tyres)*dt/trackLength;
  const lap=Math.floor(old),entry=lap+PIT.entry;
  if(!a.tyres && old>=1.5 && old<=entry && next>=entry){a.progress=entry;a.pit={stage:'entry',elapsed:0,lap,offset:a.lane*0.65};placeAICar(a.mesh,entry,a.lane,a.subRoad);continue;}
- a.progress=Math.min(totalLaps,next);if(a.progress>=totalLaps&&!a.finishTime)a.finishTime=raceTime;placeAICar(a.mesh,a.progress,a.lane,a.subRoad);
+ a.progress=Math.min(totalLaps,next);if(a.progress>=totalLaps&&a.finishTime==null)a.finishTime=raceTime;placeAICar(a.mesh,a.progress,a.lane,a.subRoad);
  }}
 function getStandings() {
   const list = [{ name: 'YOU', progress: playerProgress, finishTime:playerFinishTime }];
@@ -826,24 +849,38 @@ function drawMap() {
   dot(player.position, '#ff3030');
 }
 
-let finished = false, raceStarted = false, raceTime = 0, countdownActive = false, countdownTime = 0;
-function startCountdownForRoom() { if (countdownActive || raceStarted || finished) return; document.getElementById('centerMessage').style.display = 'none'; countdownActive = true; countdownTime = 3.5; document.getElementById('countdown').style.display = 'block'; }
+let finished = false, raceStarted = false, raceTime = 0, countdownActive = false, countdownTime = 0, careerPending = false;
+function startCountdownForRoom() { if (countdownActive || raceStarted || finished) return; document.body.classList.add('game-active'); document.getElementById('centerMessage').style.display = 'none'; countdownActive = true; countdownTime = 3.5; document.getElementById('countdown').style.display = 'block'; }
 let savedCareer=null;try{savedCareer=JSON.parse(localStorage.getItem('vortexCareer')||'null')}catch{}
 const career={level:0,money:0,speed:0,grip:0,nitro:0,...(savedCareer&&typeof savedCareer==='object'?savedCareer:{})};
 for(const k of ['level','money','speed','grip','nitro']){const n=Number(career[k]);career[k]=Number.isFinite(n)?Math.max(0,Math.floor(n)):0;}career.level=Math.min(150,career.level);for(const k of ['speed','grip','nitro'])career[k]=Math.min(10,career[k]);
 function saveCareer(){localStorage.setItem('vortexCareer',JSON.stringify(career));}
 function careerInfo(){const n=Math.min(149,career.level);$('careerInfo').textContent=(career.level>=150?'Career complete • ':'')+`Story ${Math.floor(n/10)+1} • Level ${n%10+1} / 10 • $${career.money.toLocaleString()} | Speed ${career.speed} • Grip ${career.grip} • Nitro ${career.nitro}`;}
-function showLobby(){ $('centerMessage').style.display='flex';$('lobbyStatus').textContent=mode==='career'?'Career championship':mode==='solo'?'Choose a game mode':'Multiplayer lobby';$('startButton').textContent=mode==='career'?'START LEVEL':'START RACE';$('startButton').hidden=mode==='solo';$('roomPanel').hidden=!(mode==='friends'||mode==='multi');$('careerPanel').hidden=mode!=='career';$('resetRoomButton').hidden=!(multiplayerReady&&multiplayerHost);$('resetCareerButton').hidden=mode!=='career';careerInfo();paintCar();paintMap(); }
+function showLobby(){ document.body.classList.remove('game-active'); $('centerMessage').style.display='flex';$('lobbyStatus').textContent=mode==='career'?'Career championship':mode==='solo'?'Choose a game mode':'Multiplayer lobby';$('startButton').textContent=mode==='career'?'START LEVEL':'START RACE';$('startButton').hidden=mode==='solo';$('roomPanel').hidden=!(mode==='friends'||mode==='multi');$('careerPanel').hidden=mode!=='career';$('resetRoomButton').hidden=!(multiplayerReady&&multiplayerHost);$('resetCareerButton').hidden=mode!=='career';careerInfo();paintCar();paintMap(); }
 function leaveOnline(){if(socket&&multiplayerReady)socket.emit('leave-room');multiplayerRoom='';multiplayerReady=false;multiplayerHost=false;activeRaceId=null;onlineFinished=false;sessionStorage.removeItem('vortexRoom');const u=new URL(location.href);u.searchParams.delete('room');history.replaceState(null,'',u);clearRemote();roomCodeDisplay.textContent='';inviteLinkDisplay.textContent='';}
-document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{const m=b.dataset.mode;if(multiplayerReady&&(m==='career'||m!==mode))leaveOnline();mode=m;showLobby();if(m==='multi'&&!multiplayerReady){if(socket?.connected)socket.emit('create-room',{clientId,map:mapNames[mapIndex]},acceptRoom);else setMultiStatus('Server offline. Open the deployed Render game.');}});
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{if(careerPending)return;const m=b.dataset.mode;if(multiplayerReady&&(m==='career'||m!==mode))leaveOnline();mode=m;showLobby();if(m==='multi'&&!multiplayerReady){if(socket?.connected)socket.emit('create-room',{clientId,map:mapNames[mapIndex]},acceptRoom);else setMultiStatus('Server offline. Open the deployed Render game.');}});
 document.querySelectorAll('[data-upgrade]').forEach(b=>b.onclick=()=>{const k=b.dataset.upgrade,cost=2000*(career[k]+1);if(career[k]>=10){$('lobbyStatus').textContent='Upgrade maximum reached';return;}if(career.money<cost){$('lobbyStatus').textContent='Need $'+cost+' for upgrade';return;}career.money-=cost;career[k]++;saveCareer();careerInfo();});
-function resetRace(){playerPit=null;playerTyres=0;playerFinishTime=null;pitWarning=false;pitNotice('');finished=false;raceStarted=false;countdownActive=false;raceTime=0;countdownTime=0;speed=0;nitro=0;nitroTimer=0;nitroMult=1;playerVy=0;playerProgress=0;completedPlayerLaps=0;lastTrackProgress=0;previousFinishSide=0;activeSubRoad=-1;airborne=false;launchHoldTimer=0;rampCooldown=0;collisionCooldown=0;offRoadTimer=0;spinRemaining=0;rampBonusGranted=false;for(const k in keys)keys[k]=false;
+function resetRace(){careerPending=false;playerPit=null;playerTyres=0;playerFinishTime=null;pitWarning=false;pitNotice('');finished=false;raceStarted=false;countdownActive=false;raceTime=0;countdownTime=0;speed=0;nitro=0;nitroTimer=0;nitroMult=1;playerVy=0;playerProgress=0;completedPlayerLaps=0;lastTrackProgress=0;previousFinishSide=0;activeSubRoad=-1;airborne=false;launchHoldTimer=0;rampCooldown=0;collisionCooldown=0;offRoadTimer=0;spinRemaining=0;rampBonusGranted=false;for(const k in keys)keys[k]=false;
 cameraHeight=null;playerPosition.copy(startFrame.point);player.position.copy(startFrame.point);playerHeading=Math.atan2(startFrame.tangent.x,startFrame.tangent.z);player.rotation.set(0,playerHeading,0);
 ai.forEach((a,i)=>{a.progress=-(i+1)*0.004;a.finishTime=null;a.netTarget=null;a.pit=null;a.tyres=0;a.speed=mode==='career'?Math.min(700,490+210*Math.min(career.level,149)/149):490;placeAICar(a.mesh,a.progress,a.lane,a.subRoad)});$('countdown').style.display='none';$('lapBanner').style.display='none';updateHUD();}
 $('resetRoomButton').onclick=()=>{if(multiplayerHost&&socket?.connected)socket.emit('return-lobby');};
-$('resetCareerButton').onclick=()=>{if(confirm('Reset all career progress and upgrades?')){Object.assign(career,{level:0,money:0,speed:0,grip:0,nitro:0});saveCareer();careerInfo();}};
-$('startButton').onclick=()=>{if(mode==='career'&&career.level>=150){$('lobbyStatus').textContent='Career complete!';return;}if((mode==='friends'||mode==='multi')&&!multiplayerReady){setMultiStatus('Create or join a room first');return;}if(multiplayerReady){if(onlineFinished){setMultiStatus('Waiting for race completion');return;}if(!multiplayerHost){setMultiStatus('Waiting for host to start');return;}socket.timeout(5000).emit('start-race',{},(err,r)=>{if(err||!r?.ok)setMultiStatus(r?.error||'Race could not start. Reset room or reconnect.');});return;}resetRace();startCountdownForRoom();};
-function finishRace(){if(finished)return;finished=true;raceStarted=false;playerFinishTime=raceTime;const order=getStandings(),rank=order.findIndex(r=>r.name==='YOU')+1;let reward=0;if(mode==='career'){const prizes=[30000,15000,10000,7000,6000,5000,4000,3000,2000,1000];reward=prizes[Math.min(rank-1,9)];career.money+=reward;if(rank<=3)career.level++;saveCareer();}showLobby();$('lobbyStatus').textContent=`Finished #${rank} / ${order.length} • ${raceTime.toFixed(1)}s`+(mode==='career'?` • Earned $${reward.toLocaleString()} ${rank<=3?'• Level cleared!':'• Retry level'}`:'');$('startButton').textContent=mode==='career'?'NEXT LEVEL / RETRY':'NEXT RACE';if(multiplayerReady)socket.emit('player-finished',{raceId:activeRaceId,time:raceTime,progress:playerProgress});}
+$('resetCareerButton').onclick=()=>{if(confirm('Reset all career progress and upgrades?')){Object.assign(career,{level:0,money:0,speed:0,grip:0,nitro:0,paid:{}});saveCareer();careerInfo();}};
+$('startButton').onclick=()=>{if(careerPending)return;if(mode==='career'&&career.level>=150){$('lobbyStatus').textContent='Career complete!';return;}if((mode==='friends'||mode==='multi')&&!multiplayerReady){setMultiStatus('Create or join a room first');return;}if(multiplayerReady){if(onlineFinished){setMultiStatus('Waiting for race completion');return;}if(!multiplayerHost){setMultiStatus('Waiting for host to start');return;}socket.timeout(5000).emit('start-race',{},(err,r)=>{if(err||!r?.ok)setMultiStatus(r?.error||'Race could not start. Reset room or reconnect.');});return;}resetRace();startCountdownForRoom();};
+function finishRace(){if(finished)return;finished=true;raceStarted=false;playerFinishTime=raceTime;if(mode==='career'){careerPending=true;showLobby();$('startButton').hidden=true;$('lobbyStatus').textContent='Waiting for remaining racers to finish…';return;}const order=getStandings(),rank=order.findIndex(r=>r.name==='YOU')+1;let reward=0;if(mode==='career'){const prizes=[30000,15000,10000,7000,6000,5000,4000,3000,2000,1000];reward=prizes[Math.min(rank-1,9)];career.money+=reward;if(rank<=3)career.level++;saveCareer();}showLobby();$('lobbyStatus').textContent=`Finished #${rank} / ${order.length} • ${raceTime.toFixed(1)}s`+(mode==='career'?` • Earned $${reward.toLocaleString()} ${rank<=3?'• Level cleared!':'• Retry level'}`:'');$('startButton').textContent=mode==='career'?'NEXT LEVEL / RETRY':'NEXT RACE';if(multiplayerReady&&socket?.connected){onlineFinished=true;socket.emit('player-finished',{raceId:activeRaceId,time:playerFinishTime,progress:playerProgress});}}
+function settleCareer(){
+ if(!careerPending || ai.some(a=>!Number.isFinite(a.finishTime)))return;
+ careerPending=false;
+ const order=getStandings(),rank=order.findIndex(r=>r.name==='YOU')+1;
+ const prizes=[30000,15000,10000,7000,6000,5000,4000,3000,2000,1000];
+ const level=career.level;
+ if(!career.paid || typeof career.paid!=='object')career.paid={};
+ const reward=career.paid[level]?0:prizes[Math.max(0,Math.min(rank-1,9))];
+ career.paid[level]=true;career.money+=reward;
+ if(rank<=3)career.level=Math.min(150,level+1);
+ saveCareer();showLobby();
+ $('lobbyStatus').textContent=`Finished #${rank} / ${order.length} • ${playerFinishTime.toFixed(1)}s • Earned $${reward.toLocaleString()} `+(rank<=3?'• Level cleared!':'• Retry level');
+ $('startButton').textContent=career.level>=150?'CAREER COMPLETE':rank<=3?'NEXT LEVEL':'RETRY LEVEL';
+}
 const cameraTarget = new THREE.Vector3();
 let cameraHeight=null;
 function updateCamera(dt) { const bx = -Math.sin(playerHeading), bz = -Math.cos(playerHeading); const airborneView = airborne ? 4 : 0; cameraHeight=cameraHeight===null?player.position.y:THREE.MathUtils.lerp(cameraHeight,player.position.y,1-Math.exp(-12*dt)); const desired = new THREE.Vector3(player.position.x + bx * (airborne ? 24 : 20), cameraHeight + 10.5 + airborneView, player.position.z + bz * (airborne ? 24 : 20)); camera.position.lerp(desired, 1 - Math.exp(-2.5 * dt)); cameraTarget.set(player.position.x + Math.sin(playerHeading) * 16, cameraHeight + 1.5, player.position.z + Math.cos(playerHeading) * 16); camera.lookAt(cameraTarget); }
@@ -867,8 +904,8 @@ function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.10);
   if (countdownActive) { if(multiplayerReady&&activeRaceId)countdownTime=(networkRaceStart-(Date.now()+serverClockOffset))/1000;else countdownTime -= dt; const el = document.getElementById('countdown'); if (countdownTime > 2.5) el.textContent = '3'; else if (countdownTime > 1.5) el.textContent = '2'; else if (countdownTime > 0.5) el.textContent = '1'; else if (countdownTime > 0) el.textContent = 'GO!'; else { el.style.display = 'none'; countdownActive = false; raceStarted = true; } }
-  if (raceStarted && !finished) { raceTime += dt; updatePlayer(dt); updateAI(dt); updateSparks(dt); updateHUD(); if (completedPlayerLaps >= totalLaps) finishRace(); } else if(finished && multiplayerReady && multiplayerHost){raceTime+=dt;updateAI(dt);}
-  if(!raceStarted){previewCar.rotation.y+=dt*0.45;previewRenderer.render(previewScene,previewCamera);} sendMyNetworkState(dt); updateRemotePlayers(dt); updateCamera(dt); renderer.render(scene, camera);
+  if (raceStarted && !finished) { raceTime = multiplayerReady&&activeRaceId?Math.max(0,(Date.now()+serverClockOffset-networkRaceStart)/1000):raceTime+dt; updatePlayer(dt); updateAI(dt); updateSparks(dt); updateHUD(); if (completedPlayerLaps >= totalLaps) finishRace(); } else if(finished && (careerPending || (multiplayerReady && multiplayerHost))){raceTime=multiplayerReady&&activeRaceId?Math.max(0,(Date.now()+serverClockOffset-networkRaceStart)/1000):raceTime+dt;updateAI(dt);if(careerPending)settleCareer();}
+  if(!raceStarted){previewCar.rotation.y+=dt*0.45;if(previewRenderer)previewRenderer.render(previewScene,previewCamera);} sendMyNetworkState(dt); updateRemotePlayers(dt); updateCamera(dt); renderer.render(scene, camera);
 }
 ai.forEach(a => placeAICar(a.mesh, a.progress, a.lane, a.subRoad));
 player.position.copy(startFrame.point); player.rotation.y = playerHeading;
