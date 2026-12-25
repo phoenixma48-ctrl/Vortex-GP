@@ -219,7 +219,7 @@ function sanitizeState(id, state, fallbackName = 'RACER') {
 
     pitting: Boolean(state?.pitting),
     tyres: state?.tyres ? 1 : 0,
-    pit: state?.pit && ['entry','service','exit'].includes(state.pit.stage) && Number.isFinite(state.pit.lap) ? {
+    pit: state?.pit && ['entry','service','ready','exit'].includes(state.pit.stage) && Number.isFinite(state.pit.lap) ? {
       stage:state.pit.stage, elapsed:n(state.pit.elapsed,0,120), lap:n(state.pit.lap,0,2), serviced:Boolean(state.pit.serviced), offset:n(state.pit.offset,-100,100)
     } : null,
 
@@ -520,7 +520,7 @@ io.on('connection', socket => {
     room.aiState = list.slice(0, 9).map(v => {
       if(!v || !Number.isFinite(v.progress) || !v.pos || ![v.pos.x,v.pos.y,v.pos.z].every(Number.isFinite)) return null;
       const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
-      const pit=v.pit && ['entry','service','exit'].includes(v.pit.stage) ? {stage:v.pit.stage,elapsed:clamp(Number(v.pit.elapsed)||0,0,1000),lap:clamp(Number(v.pit.lap)||0,0,3),serviced:Boolean(v.pit.serviced),offset:clamp(Number(v.pit.offset)||0,-100,100)} : null;
+      const pit=v.pit && ['entry','service','ready','exit'].includes(v.pit.stage) ? {stage:v.pit.stage,elapsed:clamp(Number(v.pit.elapsed)||0,0,1000),lap:clamp(Number(v.pit.lap)||0,0,3),serviced:Boolean(v.pit.serviced),offset:clamp(Number(v.pit.offset)||0,-100,100)} : null;
       return {progress:clamp(v.progress,-1,3),finishTime:Number.isFinite(v.finishTime)?clamp(v.finishTime,0,100000):null,tyres:v.tyres?1:0,pit,pos:{x:clamp(v.pos.x,-100000,100000),y:clamp(v.pos.y,-200,500),z:clamp(v.pos.z,-100000,100000)},heading:Number.isFinite(v.heading)?clamp(v.heading,-100,100):0};
     });
 
