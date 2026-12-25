@@ -1,9 +1,1 @@
-{
-  "name": "f1-grand-prix-multiplayer",
-  "version": "1.0.0",
-  "private": true,
-  "type": "module",
-  "scripts": {"start": "node server.js", "dev": "node server.js"},
-  "dependencies": {"express": "^4.21.2", "socket.io": "^4.8.1"},
-  "engines": {"node": ">=20"}
-}
+{"name":"vortex-gp","version":"1.11.0","private":true,"type":"module","scripts":{"start":"node server.js"},"dependencies":{"express":"^4.21.2","socket.io":"^4.8.1","three":"0.170.0"}}
