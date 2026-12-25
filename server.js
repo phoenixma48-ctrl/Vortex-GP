@@ -4,6 +4,11 @@ import express from 'express';
 import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+const require = createRequire(import.meta.url);
+const threeBuild = path.dirname(require.resolve('three'));
+if (!fs.existsSync(path.join(threeBuild, 'three.module.js'))) throw new Error('Three.js build missing; run npm install');
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(
@@ -46,13 +51,14 @@ const WORDS = [
 ];
 
 // Serve the game
-app.use('/vendor/three', express.static(path.join(__dirname, 'node_modules', 'three', 'build')));
+app.use('/vendor/three', express.static(threeBuild, { setHeaders(res, file) { if (file.endsWith('.js')) res.type('application/javascript'); } }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/health', (_req, res) => {
   res.json({
     ok: true,
-    rooms: rooms.size
+    rooms: rooms.size,
+    threeAvailable: fs.existsSync(path.join(threeBuild, 'three.module.js'))
   });
 });
 
