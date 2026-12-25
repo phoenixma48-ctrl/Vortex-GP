@@ -688,10 +688,25 @@ const pitSmooth=x=>{x=pitClamp(x);return x*x*(3-2*x);};
 function pitBlend(t){return pitSmooth((t-PIT.entry)/0.009)*pitSmooth((PIT.exit-t)/0.009);}
 function pitPoint(t){const f=getFrame(t,-1);return f.point.clone().addScaledVector(f.right,PIT.offset*pitBlend(t));}
 function pitBox(slot){return PIT.box+(Math.max(0,Math.min(18,slot))-9)*14/trackLength;}
+// The painted lane, garage approach and car all use the same continuous path.
+// Coordinates stay unwrapped across the finish line; getFrame wraps only geometry.
 function pitBay(t,slot){
  const f=getFrame(t,-1), c=pitPoint(t), box=pitBox(slot);
  const blend=pitSmooth(1-Math.abs(t-box)*trackLength/45);
  return c.addScaledVector(f.right,12*blend);
+}
+function pitCarPose(t,slot,entryOffset=0){
+ const pos=pitBay(t,slot);
+ const entryShift=entryOffset*(1-pitSmooth((t-PIT.entry)/0.009));
+ pos.addScaledVector(getFrame(t,-1).right,entryShift);
+ // Face along the actual curved lane, including the garage pull-in and exit.
+ const sample=u=>{
+  const q=pitBay(u,slot), f=getFrame(u,-1);
+  return q.addScaledVector(f.right,entryOffset*(1-pitSmooth((u-PIT.entry)/0.009)));
+ };
+ const lo=Math.max(PIT.entry,t-0.00005),hi=Math.min(PIT.exit,t+0.00005);
+ const dir=sample(hi).sub(sample(lo));
+ return {pos,heading:Math.atan2(dir.x,dir.z)};
 }
 function tyreFactor(progress,serviced){return serviced?1:progress>=2?0.25:progress>=1.5?0.5:1;}
 function makePitLane(){
@@ -756,9 +771,8 @@ function updatePlayerPit(dt){
  }
  const result=advancePit(p,dt,localPitSlot);
  if(p.serviced)playerTyres=1;
- const c=pitBay(result.t,localPitSlot),f=getFrame(result.t,-1);
- if(p.stage==='entry')c.addScaledVector(f.right,(p.offset||0)*(1-pitSmooth((result.t-PIT.entry)/0.009)));
- playerPosition.copy(c);player.position.copy(c);playerHeading=Math.atan2(f.tangent.x,f.tangent.z);player.rotation.set(0,playerHeading,0);
+ const pose=pitCarPose(result.t,localPitSlot,p.offset||0);
+ playerPosition.copy(pose.pos);player.position.copy(pose.pos);playerHeading=pose.heading;player.rotation.set(0,playerHeading,0);
  speed=(p.stage==='service'||p.stage==='ready')?0:(p.stage==='entry'&&p.manual?Math.min(speed,PIT.limit):PIT.limit);playerProgress=p.lap+result.t;lastTrackProgress=result.t%1;
  completedPlayerLaps=Math.max(completedPlayerLaps,Math.floor(playerProgress+1e-7));
  if(result.done){playerPit=null;pitNotice('');speed=PIT.limit;}
@@ -803,7 +817,7 @@ function updatePlayer(dt) {
   if(!playerTyres && playerProgress>=1.5 && pitCross && surface.dist<surface.halfW && activeSubRoad<0){
     const f=getFrame(PIT.entry,-1), lateral=playerPosition.clone().sub(f.point).dot(f.right);
     if(lateral>=roadWidth*0.30){
-      playerPit={stage:'entry',elapsed:0,lap:Math.floor(playerProgress),offset:lateral,manual:true};speed=Math.min(speed,PIT.limit);
+      playerPit={stage:'entry',elapsed:0,lap:Math.floor(playerProgress),offset:lateral-(pitBay(PIT.entry,localPitSlot).clone().sub(f.point).dot(f.right)),manual:true};speed=Math.min(speed,PIT.limit);
       nitroTimer=0;nitroMult=1;pitNotice('Pit lane • Hold W to drive into your garage');return;
     }
     pitNotice('Pit entry missed • Follow the coloured arrows on the right next lap');
@@ -891,12 +905,12 @@ function updateAI(dt){if(multiplayerReady&&!multiplayerHost){for(const a of ai){
  if(a.finishTime!==null && a.finishTime!==undefined)continue;
  if(a.pit){const p=a.pit,slot=10+ai.indexOf(a),result=advancePit(p,dt,slot);
  if(p.serviced)a.tyres=1;
- a.progress=p.lap+result.t;const c=pitBay(result.t,slot),f=getFrame(result.t,-1);if(p.stage==='entry')c.addScaledVector(f.right,(p.offset||0)*(1-pitSmooth((result.t-PIT.entry)/0.009)));a.mesh.position.copy(c);a.mesh.rotation.y=Math.atan2(f.tangent.x,f.tangent.z);
+ a.progress=p.lap+result.t;const pose=pitCarPose(result.t,slot,p.offset||0);a.mesh.position.copy(pose.pos);a.mesh.rotation.y=pose.heading;
  if(result.done)a.pit=null;continue;
  }
  const old=a.progress, next=old+(a.speed/3.6)*tyreFactor(old,a.tyres)*dt/trackLength;
  const lap=Math.floor(old),entry=lap+PIT.entry;
- if(!a.tyres && old>=1.5 && old<=entry && next>=entry){a.progress=entry;a.pit={stage:'entry',elapsed:0,lap,offset:a.lane*0.65};placeAICar(a.mesh,entry,a.lane,a.subRoad);continue;}
+ if(!a.tyres && old>=1.5 && old<=entry && next>=entry){a.progress=entry;a.pit={stage:'entry',elapsed:0,lap,offset:a.lane*0.65-(pitBay(PIT.entry,10+ai.indexOf(a)).clone().sub(getFrame(PIT.entry,-1).point).dot(getFrame(PIT.entry,-1).right))};placeAICar(a.mesh,entry,a.lane,a.subRoad);continue;}
  a.progress=Math.min(totalLaps,next);if(a.progress>=totalLaps&&a.finishTime==null)a.finishTime=raceTime;placeAICar(a.mesh,a.progress,a.lane,a.subRoad);
  }}
 function getStandings() {
