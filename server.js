@@ -51,6 +51,7 @@ const WORDS = [
 ];
 
 // Serve the game
+app.use('/vendor/addons', express.static(path.join(threeBuild, '..', 'examples', 'jsm')));
 app.use('/vendor/three', express.static(threeBuild, { setHeaders(res, file) { if (file.endsWith('.js')) res.type('application/javascript'); } }));
 app.use(express.static(path.join(__dirname, 'public')));
 
