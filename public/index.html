@@ -101,7 +101,14 @@ window.vortexBoot={ready:false,mode:'solo',error:null};
 </script>
 <script type="module">
 try {
-const THREE = await import('/vendor/three/three.module.js');
+// Try the installed engine first, then independent public mirrors.
+async function loadThree(){
+ const urls=['/vendor/three/three.module.js','https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js','https://unpkg.com/three@0.170.0/build/three.module.js'];
+ let last;
+ for(const url of urls){try{const mod=await import(url);if(!mod.WebGLRenderer)throw Error('Invalid Three.js module');return mod;}catch(e){last=e;}}
+ throw Error('Unable to load 3D engine from server or mirrors. Check connection and deployment. '+String(last?.message||last));
+}
+const THREE = await loadThree();
 
 const $=id=>document.getElementById(id);
 
