@@ -60,7 +60,7 @@ body:not(.game-active) #hud,body:not(.game-active) #mapBox,body:not(.game-active
 <div id="mapBox"><div id="mapTitle">GRAND PRIX • 2 FLYOVERS & 2 TUNNELS</div><canvas id="map" width="420" height="330"></canvas><div id="legend">🔴 YOU &nbsp; 🟣 FRIENDS &nbsp; 🏁 FINISH</div></div>
 <div id="countdown">3</div>
 <div id="centerMessage"><div id="lobby">
-<h1>VORTEX GP</h1><button id="fullScreenBtn" type="button">FULLSCREEN</button><p id="lobbyStatus">Choose a game mode</p>
+<h1>VORTEX GP</h1><button id="fullScreenBtn" type="button">FULLSCREEN</button><p id="lobbyStatus" role="status" aria-live="polite">Loading 3D game…</p>
 <div id="carPreview"></div><div id="carPicker"><button id="prevCar">◀</button><strong id="carName"></strong><button id="nextCar">▶</button></div>
 <div id="mapPicker"><button id="prevMap">◀</button><strong id="mapName"></strong><button id="nextMap">▶</button></div>
 <div id="roomPanel" hidden><div class="multiRow"><button id="createRoomButton">CREATE ROOM</button></div><div class="multiRow"><input id="roomInput" placeholder="Five-word room code"><button id="joinRoomButton">JOIN</button></div><button id="copyInviteButton">COPY INVITE</button><div id="roomCode"></div><div id="inviteLink"></div><div id="multiStatus"></div></div>
@@ -78,19 +78,42 @@ window.addEventListener('error', function(e){
 },true);
 window.addEventListener('unhandledrejection',function(){const el=document.getElementById('lobbyStatus');if(el&&!document.body.classList.contains('game-active'))el.textContent='Game failed to load. Check the server deployment.';});
 </script>
+<script>
+// Independent of WebGL: keep the menu responsive even if the 3D engine fails.
+window.vortexBoot={ready:false,mode:'solo',error:null};
+(function(){
+ const status=document.getElementById('lobbyStatus');
+ const names=['Crimson','Blue Falcon','Gold Arrow','Silver Storm','Green Viper','Orange Comet','Purple Flash','Teal Rocket','Pink Panther','Titanium'];
+ const maps=['grand-prix','neon-sprint','canyon-run'];
+ let car=0,map=Math.max(0,maps.indexOf(new URLSearchParams(location.search).get('map')));
+ function full(){if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});else document.documentElement.requestFullscreen?.().catch(()=>{status.textContent='Fullscreen unavailable.';});}
+ document.getElementById('fullScreenBtn').onclick=full;
+ document.addEventListener('click',function(e){
+  if(window.vortexBoot.ready)return;
+  const b=e.target.closest('button');if(!b||b.id==='fullScreenBtn')return;
+  if(b.dataset.mode){window.vortexBoot.mode=b.dataset.mode;status.textContent='Selected '+b.dataset.mode+' • 3D engine loading';}
+  else if(b.id==='prevCar'||b.id==='nextCar'){car=(car+(b.id==='nextCar'?1:9))%10;document.getElementById('carName').textContent=names[car];}
+  else if(b.id==='prevMap'||b.id==='nextMap'){map=(map+(b.id==='nextMap'?1:2))%3;document.getElementById('mapName').textContent=maps[map].toUpperCase();}
+  else status.textContent=window.vortexBoot.error?'3D game failed to load: '+window.vortexBoot.error:'3D engine still loading. Please wait.';
+ });
+ window.vortexBoot.fail=function(e){window.vortexBoot.error=String(e?.message||e);status.textContent='3D game failed to load: '+window.vortexBoot.error;};
+})();
+</script>
 <script type="module">
+try {
 const THREE = await import('/vendor/three/three.module.js');
 
 const $=id=>document.getElementById(id);
-$('fullScreenBtn').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();}catch(e){$('lobbyStatus').textContent='Fullscreen unavailable in this browser.';}};
+
+await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87c9ed);
 scene.fog = new THREE.Fog(0x87c9ed, 240, 920);
 const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 4600);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.shadowMap.enabled = true;
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.shadowMap.enabled = false;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
 
@@ -547,7 +570,7 @@ const keys = {};
 let sHoldTime = 0, sTapped = false;
 window.addEventListener('blur',()=>{for(const k in keys)keys[k]=false;sTapped=false;});
 window.addEventListener('keydown', e => {
-  if(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+  if(!raceStarted || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
   const k = e.key.toLowerCase(), wasDown = !!keys[k]; keys[k] = true;
   if ([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(k)) e.preventDefault();
   if (k === ' ' && !wasDown) activateNitro();
@@ -905,12 +928,16 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.10);
   if (countdownActive) { if(multiplayerReady&&activeRaceId)countdownTime=(networkRaceStart-(Date.now()+serverClockOffset))/1000;else countdownTime -= dt; const el = document.getElementById('countdown'); if (countdownTime > 2.5) el.textContent = '3'; else if (countdownTime > 1.5) el.textContent = '2'; else if (countdownTime > 0.5) el.textContent = '1'; else if (countdownTime > 0) el.textContent = 'GO!'; else { el.style.display = 'none'; countdownActive = false; raceStarted = true; } }
   if (raceStarted && !finished) { raceTime = multiplayerReady&&activeRaceId?Math.max(0,(Date.now()+serverClockOffset-networkRaceStart)/1000):raceTime+dt; updatePlayer(dt); updateAI(dt); updateSparks(dt); updateHUD(); if (completedPlayerLaps >= totalLaps) finishRace(); } else if(finished && (careerPending || (multiplayerReady && multiplayerHost))){raceTime=multiplayerReady&&activeRaceId?Math.max(0,(Date.now()+serverClockOffset-networkRaceStart)/1000):raceTime+dt;updateAI(dt);if(careerPending)settleCareer();}
-  if(!raceStarted){previewCar.rotation.y+=dt*0.45;if(previewRenderer)previewRenderer.render(previewScene,previewCamera);} sendMyNetworkState(dt); updateRemotePlayers(dt); updateCamera(dt); renderer.render(scene, camera);
+  if(!raceStarted){previewCar.rotation.y+=dt*0.45;if(previewRenderer)previewRenderer.render(previewScene,previewCamera);} sendMyNetworkState(dt); updateRemotePlayers(dt); if(document.body.classList.contains('game-active')){ updateCamera(dt); renderer.render(scene, camera); }
 }
 ai.forEach(a => placeAICar(a.mesh, a.progress, a.lane, a.subRoad));
 player.position.copy(startFrame.point); player.rotation.y = playerHeading;
-paintCar(); paintMap(); showLobby(); drawMap(); updateCamera(1); animate();
+paintCar(); paintMap(); showLobby(); drawMap(); updateCamera(1);
+window.vortexBoot.ready=true;
+if(window.vortexBoot.mode!=='solo'){mode=window.vortexBoot.mode;showLobby();}
+animate();
 window.addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+} catch(e) { window.vortexBoot.fail(e); console.error(e); }
 </script>
 </body>
 </html>
