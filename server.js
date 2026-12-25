@@ -46,6 +46,7 @@ const WORDS = [
 ];
 
 // Serve the game
+app.use('/vendor/three', express.static(path.join(__dirname, 'node_modules', 'three', 'build')));
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/health', (_req, res) => {
@@ -133,7 +134,7 @@ function leaveRoom(socket) {
     if (!room.players.has(socket.id)) { socket.data.room=null; return; }
     room.players.delete(socket.id);
     room.finished?.delete(socket.id);
-    if(room.started && room.players.size && [...room.players.keys()].every(id=>room.finished?.has(id))) room.started=false;
+    if(room.started && room.players.size && [...room.players.keys()].every(id=>room.finished?.has(id))) {room.started=false;io.to(code).emit('race-complete',{code,raceId:room.race?.raceId});}
 
     if (room.players.size === 0) {
       rooms.delete(code);
@@ -436,6 +437,7 @@ io.on('connection', socket => {
       payload = null;
     }
 
+    if(room.started){if(typeof callback==='function')callback({ok:false,error:'Race already in progress.'});return;}
     if (payload && typeof payload === 'object') {
       const selected = validateMap(
         payload.mapId || payload.map
@@ -535,11 +537,12 @@ io.on('connection', socket => {
 
   socket.on('player-finished', (payload) => {
     const code=socket.data.room, room=rooms.get(code);
-    if(!room || !room.started || !room.players.has(socket.id) || (payload?.raceId && payload.raceId!==room.race?.raceId)) return;
+    if(!room || !room.started || !room.players.has(socket.id) || payload?.raceId!==room.race?.raceId || !Number.isFinite(payload?.time) || room.finished.has(socket.id)) return;
     room.finished ||= new Set(); room.finished.add(socket.id);
     const player=room.players.get(socket.id);
-    if(player && player.state && Number.isFinite(payload?.time)) player.state.finishTime=Math.max(0,Math.min(100000,payload.time));
-    if(player?.state && Number.isFinite(player.state.finishTime)) io.to(code).emit('player-finished',{id:socket.id,raceId:room.race?.raceId,time:player.state.finishTime});
+    const time=Math.max(0,Math.min(100000,payload.time));
+    if(player){player.state ||= {id:socket.id,name:player.name,raceId:room.race.raceId};player.state.finishTime=time;player.state.progress=3;}
+    io.to(code).emit('player-finished',{id:socket.id,raceId:room.race.raceId,time});
     if([...room.players.keys()].every(id=>room.finished.has(id))){
       room.started=false; room.aiState=[];
       io.to(code).emit('race-complete', {code, raceId:room.race?.raceId});
